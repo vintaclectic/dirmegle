@@ -1,0 +1,19 @@
+
+DIRMEGLE UI KIT
+
+Buttons:
+- Rounded pill
+- Neon glow on hover
+- Spin micro-animation on click
+
+Badges:
+- XP ring
+- Party crown
+- Streak flame
+
+Party Icons:
+- Duo
+- Trio
+- Squad
+
+All UI elements should pulse subtly.

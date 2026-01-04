@@ -1,0 +1,289 @@
+/**
+ * Dirmegle API Server
+ * Main entry point for the Fastify backend
+ */
+
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import jwt from '@fastify/jwt';
+import rateLimit from '@fastify/rate-limit';
+import websocket from '@fastify/websocket';
+import { CONFIG } from '@dirmegle/shared';
+import { initDatabase, closeDatabase } from './db/index.js';
+import { registerAuthDecorators } from './middleware/auth.js';
+import authRoutes from './routes/auth.js';
+import userRoutes from './routes/users.js';
+import karmaRoutes from './routes/karma.js';
+
+// Environment configuration
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : CONFIG.API_PORT;
+const HOST = process.env.HOST || '0.0.0.0';
+const JWT_SECRET = process.env.JWT_SECRET || 'dirmegle-dev-secret-change-in-production';
+const NODE_ENV = process.env.NODE_ENV || 'development';
+const FRONTEND_URL = process.env.FRONTEND_URL || `http://localhost:${CONFIG.FRONTEND_PORT}`;
+
+/**
+ * Create and configure Fastify instance
+ */
+async function buildServer() {
+  const isDev = NODE_ENV !== 'production';
+
+  const fastify = Fastify({
+    logger: isDev
+      ? {
+          level: 'debug',
+          transport: {
+            target: 'pino-pretty',
+            options: {
+              colorize: true,
+              translateTime: 'HH:MM:ss Z',
+              ignore: 'pid,hostname',
+            },
+          },
+        }
+      : {
+          level: 'info',
+        },
+    trustProxy: true,
+  });
+
+  // Register CORS
+  await fastify.register(cors, {
+    origin: [
+      FRONTEND_URL,
+      'http://localhost:4502',
+      'http://127.0.0.1:4502',
+    ],
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+    exposedHeaders: ['X-Total-Count', 'X-Page', 'X-Per-Page'],
+    maxAge: 86400, // 24 hours
+  });
+
+  // Register JWT
+  await fastify.register(jwt, {
+    secret: JWT_SECRET,
+    sign: {
+      algorithm: 'HS256',
+      expiresIn: '7d',
+    },
+    verify: {
+      algorithms: ['HS256'],
+    },
+  });
+
+  // Register Rate Limiting
+  await fastify.register(rateLimit, {
+    max: NODE_ENV === 'development' ? 1000 : 100, // requests per window
+    timeWindow: '1 minute',
+    errorResponseBuilder: (_request, context) => ({
+      success: false,
+      error: {
+        code: 'RATE_LIMIT_EXCEEDED',
+        message: `Too many requests. Please try again in ${Math.ceil(context.ttl / 1000)} seconds.`,
+        retryAfter: Math.ceil(context.ttl / 1000),
+      },
+    }),
+    keyGenerator: (request) => {
+      // Use user ID if authenticated, otherwise IP
+      const user = request.user as { userId?: string } | undefined;
+      return user?.userId || request.ip;
+    },
+  });
+
+  // Register WebSocket support
+  await fastify.register(websocket, {
+    options: {
+      maxPayload: 1048576, // 1MB
+      clientTracking: true,
+    },
+  });
+
+  // Register auth decorators
+  registerAuthDecorators(fastify);
+
+  // Global error handler
+  fastify.setErrorHandler((error, _request, reply) => {
+    fastify.log.error(error);
+    const err = error as { code?: string; statusCode?: number; message?: string; stack?: string; validation?: unknown };
+
+    // Handle JWT errors
+    if (err.code === 'FST_JWT_NO_AUTHORIZATION_IN_HEADER') {
+      return reply.status(401).send({
+        success: false,
+        error: {
+          code: 'UNAUTHORIZED',
+          message: 'Authentication required',
+        },
+      });
+    }
+
+    if (err.code === 'FST_JWT_AUTHORIZATION_TOKEN_EXPIRED') {
+      return reply.status(401).send({
+        success: false,
+        error: {
+          code: 'TOKEN_EXPIRED',
+          message: 'Authentication token has expired',
+        },
+      });
+    }
+
+    if (err.code === 'FST_JWT_AUTHORIZATION_TOKEN_INVALID') {
+      return reply.status(401).send({
+        success: false,
+        error: {
+          code: 'INVALID_TOKEN',
+          message: 'Invalid authentication token',
+        },
+      });
+    }
+
+    // Handle validation errors
+    if (err.validation) {
+      return reply.status(400).send({
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid request data',
+          details: err.validation,
+        },
+      });
+    }
+
+    // Default error response
+    const statusCode = err.statusCode || 500;
+    return reply.status(statusCode).send({
+      success: false,
+      error: {
+        code: 'INTERNAL_ERROR',
+        message: NODE_ENV === 'production' ? 'An unexpected error occurred' : err.message,
+        ...(NODE_ENV !== 'production' && { stack: err.stack }),
+      },
+    });
+  });
+
+  // Health check endpoint
+  fastify.get('/health', async (_request, reply) => {
+    return reply.send({
+      success: true,
+      data: {
+        status: 'healthy',
+        timestamp: new Date().toISOString(),
+        uptime: process.uptime(),
+        version: '1.0.0',
+        environment: NODE_ENV,
+      },
+    });
+  });
+
+  // API info endpoint
+  fastify.get('/api', async (_request, reply) => {
+    return reply.send({
+      success: true,
+      data: {
+        name: 'Dirmegle API',
+        version: '1.0.0',
+        description: 'Backend API for Dirmegle social discovery platform',
+        endpoints: {
+          health: '/health',
+          auth: '/api/auth/*',
+          users: '/api/users/*',
+          karma: '/api/karma/*',
+          leaderboard: '/api/leaderboard',
+        },
+      },
+    });
+  });
+
+  // Register route plugins
+  await fastify.register(authRoutes);
+  await fastify.register(userRoutes);
+  await fastify.register(karmaRoutes);
+
+  return fastify;
+}
+
+/**
+ * Start the server
+ */
+async function start() {
+  let server;
+
+  try {
+    // Initialize database
+    console.log('[Server] Initializing database...');
+    initDatabase();
+
+    // Build and start server
+    server = await buildServer();
+
+    await server.listen({ port: PORT, host: HOST });
+
+    console.log(`
+  ╔════════════════════════════════════════════════════════════╗
+  ║                                                            ║
+  ║   Dirmegle API Server                                      ║
+  ║                                                            ║
+  ║   Port: ${PORT}                                              ║
+  ║   Environment: ${NODE_ENV.padEnd(42)}║
+  ║   Frontend URL: ${FRONTEND_URL.padEnd(40)}║
+  ║                                                            ║
+  ║   Endpoints:                                               ║
+  ║   - Health:      GET  /health                              ║
+  ║   - Auth:        POST /api/auth/register                   ║
+  ║   - Auth:        POST /api/auth/login                      ║
+  ║   - Auth:        POST /api/auth/logout                     ║
+  ║   - Auth:        GET  /api/auth/me                         ║
+  ║   - Users:       GET  /api/users/:id/profile               ║
+  ║   - Users:       PATCH /api/users/me                       ║
+  ║   - Users:       GET  /api/users/me/stats                  ║
+  ║   - Leaderboard: GET  /api/leaderboard                     ║
+  ║   - Karma:       GET  /api/karma/transactions              ║
+  ║   - Karma:       GET  /api/karma/tier-info                 ║
+  ║                                                            ║
+  ╚════════════════════════════════════════════════════════════╝
+    `);
+  } catch (error) {
+    console.error('[Server] Failed to start:', error);
+    process.exit(1);
+  }
+
+  // Graceful shutdown handlers
+  const shutdown = async (signal: string) => {
+    console.log(`\n[Server] Received ${signal}. Shutting down gracefully...`);
+
+    try {
+      if (server) {
+        await server.close();
+        console.log('[Server] HTTP server closed');
+      }
+
+      closeDatabase();
+      console.log('[Server] Database connection closed');
+
+      console.log('[Server] Shutdown complete');
+      process.exit(0);
+    } catch (error) {
+      console.error('[Server] Error during shutdown:', error);
+      process.exit(1);
+    }
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+
+  // Handle uncaught errors
+  process.on('uncaughtException', (error) => {
+    console.error('[Server] Uncaught exception:', error);
+    shutdown('uncaughtException');
+  });
+
+  process.on('unhandledRejection', (reason, promise) => {
+    console.error('[Server] Unhandled rejection at:', promise, 'reason:', reason);
+    shutdown('unhandledRejection');
+  });
+}
+
+// Start the server
+start();

@@ -1,0 +1,41 @@
+{
+  "name": "dirmegle",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The Next-Generation Social Discovery Arena - Meet. Match. Play.",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently \"npm run dev:api\" \"npm run dev:signaling\" \"npm run dev:frontend\" \"npm run dev:workers\"",
+    "dev:api": "npm -w @dirmegle/api run dev",
+    "dev:signaling": "npm -w @dirmegle/signaling run dev",
+    "dev:frontend": "npm -w @dirmegle/frontend run dev",
+    "dev:workers": "npm -w @dirmegle/workers run dev",
+    "build": "npm run build -ws",
+    "build:api": "npm -w @dirmegle/api run build",
+    "build:signaling": "npm -w @dirmegle/signaling run build",
+    "build:frontend": "npm -w @dirmegle/frontend run build",
+    "start": "pm2 start ecosystem.config.cjs",
+    "stop": "pm2 stop ecosystem.config.cjs",
+    "restart": "pm2 restart ecosystem.config.cjs",
+    "logs": "pm2 logs",
+    "status": "pm2 status"
+  },
+  "keywords": [
+    "social",
+    "video-chat",
+    "webrtc",
+    "matchmaking",
+    "gamification"
+  ],
+  "author": "Dirmegle Team",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "serve": "^14.2.5"
+  }
+}

@@ -1,0 +1,189 @@
+import { Redis } from 'ioredis';
+
+const REDIS_HOST = process.env['REDIS_HOST'] || 'localhost';
+const REDIS_PORT = parseInt(process.env['REDIS_PORT'] || '6379', 10);
+const REDIS_PASSWORD = process.env['REDIS_PASSWORD'] || undefined;
+
+// Main Redis client for general operations
+export const redis = new Redis({
+  host: REDIS_HOST,
+  port: REDIS_PORT,
+  password: REDIS_PASSWORD,
+  maxRetriesPerRequest: 3,
+  retryStrategy(times: number) {
+    const delay = Math.min(times * 50, 2000);
+    return delay;
+  },
+  enableReadyCheck: true,
+  lazyConnect: false,
+});
+
+// Pub client for publishing messages
+export const redisPub = new Redis({
+  host: REDIS_HOST,
+  port: REDIS_PORT,
+  password: REDIS_PASSWORD,
+  maxRetriesPerRequest: 3,
+  retryStrategy(times: number) {
+    const delay = Math.min(times * 50, 2000);
+    return delay;
+  },
+});
+
+// Sub client for subscribing to messages
+export const redisSub = new Redis({
+  host: REDIS_HOST,
+  port: REDIS_PORT,
+  password: REDIS_PASSWORD,
+  maxRetriesPerRequest: 3,
+  retryStrategy(times: number) {
+    const delay = Math.min(times * 50, 2000);
+    return delay;
+  },
+});
+
+// Redis key prefixes
+export const REDIS_KEYS = {
+  // Matchmaking queues
+  QUEUE_PREFIX: 'matchmaking:queue:',
+  QUEUE_SOLO: 'matchmaking:queue:solo',
+  QUEUE_DUO: 'matchmaking:queue:duo',
+  QUEUE_TRIO: 'matchmaking:queue:trio',
+  QUEUE_PARTY: 'matchmaking:queue:party',
+  QUEUE_ARENA: 'matchmaking:queue:arena',
+  QUEUE_TOPIC: 'matchmaking:queue:topic',
+
+  // User state
+  USER_SOCKET: 'user:socket:',
+  USER_STATE: 'user:state:',
+  USER_MATCH: 'user:match:',
+
+  // Room/Match state
+  ROOM_PREFIX: 'room:',
+  ROOM_PARTICIPANTS: 'room:participants:',
+  ROOM_STATE: 'room:state:',
+
+  // Pub/Sub channels
+  CHANNEL_MATCH_FOUND: 'channel:match:found',
+  CHANNEL_ROOM_UPDATE: 'channel:room:update',
+  CHANNEL_USER_ACTION: 'channel:user:action',
+} as const;
+
+// Queue operations
+export async function addToQueue(
+  queueKey: string,
+  userId: string,
+  score: number,
+  data: Record<string, unknown>
+): Promise<void> {
+  const multi = redis.multi();
+
+  // Add to sorted set with score (timestamp for FIFO, or priority)
+  multi.zadd(queueKey, score, userId);
+
+  // Store user matchmaking data
+  multi.hset(`${REDIS_KEYS.USER_STATE}${userId}`, {
+    ...data,
+    queuedAt: Date.now(),
+    queueKey,
+  });
+
+  await multi.exec();
+}
+
+export async function removeFromQueue(queueKey: string, userId: string): Promise<void> {
+  const multi = redis.multi();
+
+  multi.zrem(queueKey, userId);
+  multi.del(`${REDIS_KEYS.USER_STATE}${userId}`);
+
+  await multi.exec();
+}
+
+export async function getQueueMembers(
+  queueKey: string,
+  count: number = 10
+): Promise<string[]> {
+  // Get oldest members first (lowest scores)
+  return redis.zrange(queueKey, 0, count - 1);
+}
+
+export async function getQueueSize(queueKey: string): Promise<number> {
+  return redis.zcard(queueKey);
+}
+
+export async function getUserState(userId: string): Promise<Record<string, string> | null> {
+  const state = await redis.hgetall(`${REDIS_KEYS.USER_STATE}${userId}`);
+  return Object.keys(state).length > 0 ? state : null;
+}
+
+// Pub/Sub operations
+export async function publish(channel: string, message: Record<string, unknown>): Promise<void> {
+  await redisPub.publish(channel, JSON.stringify(message));
+}
+
+export function subscribe(channel: string, callback: (message: Record<string, unknown>) => void): void {
+  redisSub.subscribe(channel);
+  redisSub.on('message', (ch, msg) => {
+    if (ch === channel) {
+      try {
+        const parsed = JSON.parse(msg) as Record<string, unknown>;
+        callback(parsed);
+      } catch {
+        console.error('Failed to parse pub/sub message:', msg);
+      }
+    }
+  });
+}
+
+// User-socket mapping for multi-instance support
+export async function setUserSocket(userId: string, socketId: string, instanceId: string): Promise<void> {
+  await redis.hset(`${REDIS_KEYS.USER_SOCKET}${userId}`, {
+    socketId,
+    instanceId,
+    connectedAt: Date.now(),
+  });
+}
+
+export async function getUserSocket(userId: string): Promise<{ socketId: string; instanceId: string } | null> {
+  const data = await redis.hgetall(`${REDIS_KEYS.USER_SOCKET}${userId}`);
+  if (data['socketId'] && data['instanceId']) {
+    return { socketId: data['socketId'], instanceId: data['instanceId'] };
+  }
+  return null;
+}
+
+export async function removeUserSocket(userId: string): Promise<void> {
+  await redis.del(`${REDIS_KEYS.USER_SOCKET}${userId}`);
+}
+
+// User-match mapping
+export async function setUserMatch(userId: string, matchId: string): Promise<void> {
+  await redis.set(`${REDIS_KEYS.USER_MATCH}${userId}`, matchId);
+}
+
+export async function getUserMatch(userId: string): Promise<string | null> {
+  return redis.get(`${REDIS_KEYS.USER_MATCH}${userId}`);
+}
+
+export async function removeUserMatch(userId: string): Promise<void> {
+  await redis.del(`${REDIS_KEYS.USER_MATCH}${userId}`);
+}
+
+// Cleanup on shutdown
+export async function closeRedisConnections(): Promise<void> {
+  await Promise.all([
+    redis.quit(),
+    redisPub.quit(),
+    redisSub.quit(),
+  ]);
+}
+
+// Error handlers
+redis.on('error', (err) => console.error('Redis error:', err));
+redisPub.on('error', (err) => console.error('Redis pub error:', err));
+redisSub.on('error', (err) => console.error('Redis sub error:', err));
+
+redis.on('connect', () => console.log('Redis connected'));
+redisPub.on('connect', () => console.log('Redis pub connected'));
+redisSub.on('connect', () => console.log('Redis sub connected'));

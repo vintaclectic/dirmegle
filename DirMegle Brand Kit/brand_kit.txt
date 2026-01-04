@@ -1,0 +1,15 @@
+
+DIRMEGLE BRAND KIT
+
+Primary Colors:
+- Neon Violet #a855f7
+- Hot Pink #ec4899
+- Cyan Spark #22d3ee
+- Dark Void #0b0b14
+
+Typography:
+- Rounded geometric sans (custom recommended)
+
+Usage:
+- Always on dark background
+- Glow enabled for interactive states

@@ -1,0 +1,132 @@
+/**
+ * Database initialization and connection management
+ * Uses better-sqlite3 for synchronous SQLite operations
+ */
+
+import Database from 'better-sqlite3';
+import { existsSync, mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SCHEMA, INDEXES } from './schema.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+// Database file location
+const DB_DIR = join(__dirname, '..', '..', 'data');
+const DB_PATH = process.env.DATABASE_PATH || join(DB_DIR, 'dirmegle.db');
+
+let db: Database.Database | null = null;
+
+/**
+ * Initialize the database connection and create tables
+ */
+export function initDatabase(): Database.Database {
+  if (db) {
+    return db;
+  }
+
+  // Ensure data directory exists
+  const dbDir = dirname(DB_PATH);
+  if (!existsSync(dbDir)) {
+    mkdirSync(dbDir, { recursive: true });
+  }
+
+  // Create database connection with optimizations
+  db = new Database(DB_PATH);
+
+  // Enable WAL mode for better concurrency
+  db.pragma('journal_mode = WAL');
+
+  // Enable foreign keys
+  db.pragma('foreign_keys = ON');
+
+  // Performance optimizations
+  db.pragma('synchronous = NORMAL');
+  db.pragma('cache_size = -64000'); // 64MB cache
+  db.pragma('temp_store = MEMORY');
+  db.pragma('mmap_size = 268435456'); // 256MB memory-mapped I/O
+
+  // Create tables
+  for (const [tableName, createSQL] of Object.entries(SCHEMA)) {
+    try {
+      db.exec(createSQL);
+      console.log(`[DB] Table '${tableName}' initialized`);
+    } catch (error) {
+      console.error(`[DB] Error creating table '${tableName}':`, error);
+      throw error;
+    }
+  }
+
+  // Create indexes
+  for (const indexSQL of INDEXES) {
+    try {
+      db.exec(indexSQL);
+    } catch (error) {
+      console.error(`[DB] Error creating index:`, error);
+      throw error;
+    }
+  }
+
+  console.log(`[DB] Database initialized at ${DB_PATH}`);
+  return db;
+}
+
+/**
+ * Get the database connection
+ * @throws Error if database is not initialized
+ */
+export function getDatabase(): Database.Database {
+  if (!db) {
+    throw new Error('Database not initialized. Call initDatabase() first.');
+  }
+  return db;
+}
+
+/**
+ * Close the database connection gracefully
+ */
+export function closeDatabase(): void {
+  if (db) {
+    db.close();
+    db = null;
+    console.log('[DB] Database connection closed');
+  }
+}
+
+/**
+ * Execute a transaction with automatic rollback on error
+ */
+export function transaction<T>(fn: (db: Database.Database) => T): T {
+  const database = getDatabase();
+  return database.transaction(fn)(database);
+}
+
+/**
+ * Generate a unique ID (UUID v4 format)
+ */
+export function generateId(): string {
+  return crypto.randomUUID();
+}
+
+/**
+ * Utility function to parse JSON fields from database
+ */
+export function parseJsonField<T>(value: string | null, defaultValue: T): T {
+  if (!value) return defaultValue;
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return defaultValue;
+  }
+}
+
+/**
+ * Utility function to stringify JSON fields for database
+ */
+export function stringifyJsonField<T>(value: T): string {
+  return JSON.stringify(value);
+}
+
+// Export database types
+export type { Database } from 'better-sqlite3';
