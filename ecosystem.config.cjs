@@ -25,8 +25,8 @@ module.exports = {
       name: 'dirmegle-signaling',
       cwd: './packages/signaling',
       script: 'dist/index.js',
-      instances: 2,
-      exec_mode: 'cluster',
+      instances: 1,
+      exec_mode: 'fork',
       env: {
         NODE_ENV: 'production',
         PORT: 4501
@@ -75,6 +75,26 @@ module.exports = {
       max_memory_restart: '200M',
       error_file: '../../logs/frontend-error.log',
       out_file: '../../logs/frontend-out.log',
+      merge_logs: true,
+      time: true
+    },
+    {
+      name: 'dirmegle-testbot',
+      cwd: './packages/testbot',
+      script: 'dist/index.js',
+      instances: 1,
+      exec_mode: 'fork',
+      autorestart: true,
+      env: {
+        NODE_ENV: 'production',
+        SIGNALING_URL: 'http://localhost:4501',
+        API_URL: 'http://localhost:4500',
+        BOT_COUNT: '1'
+      },
+      watch: false,
+      max_memory_restart: '100M',
+      error_file: '../../logs/testbot-error.log',
+      out_file: '../../logs/testbot-out.log',
       merge_logs: true,
       time: true
     }

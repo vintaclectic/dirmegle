@@ -12,8 +12,10 @@ import { CONFIG } from '@dirmegle/shared';
 import { initDatabase, closeDatabase } from './db/index.js';
 import { registerAuthDecorators } from './middleware/auth.js';
 import authRoutes from './routes/auth.js';
+import oauthRoutes from './routes/oauth.js';
 import userRoutes from './routes/users.js';
 import karmaRoutes from './routes/karma.js';
+import notificationRoutes from './routes/notifications.js';
 
 // Environment configuration
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : CONFIG.API_PORT;
@@ -198,8 +200,10 @@ async function buildServer() {
 
   // Register route plugins
   await fastify.register(authRoutes);
+  await fastify.register(oauthRoutes);
   await fastify.register(userRoutes);
   await fastify.register(karmaRoutes);
+  await fastify.register(notificationRoutes);
 
   return fastify;
 }

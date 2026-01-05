@@ -1,8 +1,9 @@
+import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { motion } from 'framer-motion'
-import { ArrowRight, Settings, Bell } from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { ArrowRight, Settings, AlertCircle, LogIn, LogOut, User, Moon, HelpCircle, BookOpen, Shield, FileText, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
-import { LogoIcon } from '@/components/ui/Logo'
+import { Logo } from '@/components/ui/Logo'
 import { Card } from '@/components/ui/Card'
 import { Avatar } from '@/components/ui/Avatar'
 import { XPProgressBar } from '@/components/ui/ProgressBar'
@@ -11,17 +12,38 @@ import { ModeSelector } from '@/components/lobby/ModeSelector'
 import { InterestTags } from '@/components/lobby/InterestTags'
 import { VibeSelector } from '@/components/lobby/VibeSelector'
 import { MatchmakingStatus } from '@/components/lobby/MatchmakingStatus'
+import { NotificationDropdown } from '@/components/notifications/NotificationDropdown'
 import { useMatchStore } from '@/stores/matchStore'
 import { useUserStore } from '@/stores/userStore'
 import { useAuthStore } from '@/stores/authStore'
 import { useMatchmaking } from '@/hooks/useMatchmaking'
+import { SparkleEffect, GlowOrb, ParticleField } from '@/components/effects'
 
 export function Lobby() {
   const navigate = useNavigate()
-  const { user } = useAuthStore()
+  const { user, isAuthenticated, logout } = useAuthStore()
   const { karma, level, xp, xpToNextLevel, tier } = useUserStore()
   const { mode, setMode, selectedInterests, setSelectedInterests, selectedVibe, setSelectedVibe } = useMatchStore()
-  const { isQueuing, queueStatus, joinQueue, leaveQueue } = useMatchmaking()
+  const { isQueuing, queueStatus, error, joinQueue, leaveQueue } = useMatchmaking()
+
+  const [showSettingsMenu, setShowSettingsMenu] = useState(false)
+  const settingsMenuRef = useRef<HTMLDivElement>(null)
+
+  // Close menu when clicking outside
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (settingsMenuRef.current && !settingsMenuRef.current.contains(event.target as Node)) {
+        setShowSettingsMenu(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
+
+  const handleLogout = () => {
+    logout()
+    navigate('/')
+  }
 
   const handleToggleInterest = (interest: string) => {
     if (selectedInterests.includes(interest)) {
@@ -32,6 +54,12 @@ export function Lobby() {
   }
 
   const handleStartMatching = () => {
+    // Check if user is authenticated
+    if (!isAuthenticated) {
+      navigate('/auth')
+      return
+    }
+
     joinQueue({
       mode,
       interests: selectedInterests,
@@ -41,55 +69,142 @@ export function Lobby() {
 
   return (
     <div className="min-h-screen bg-dark-950">
-      {/* Background effects */}
+      {/* Background effects with luxury feel */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden">
-        <motion.div
-          className="absolute top-0 left-0 w-[500px] h-[500px] bg-primary-500/10 rounded-full blur-[150px]"
-          animate={{ x: [0, 100, 0], y: [0, 50, 0] }}
-          transition={{ duration: 20, repeat: Infinity }}
-        />
-        <motion.div
-          className="absolute bottom-0 right-0 w-[400px] h-[400px] bg-accent-500/10 rounded-full blur-[120px]"
-          animate={{ x: [0, -50, 0], y: [0, -100, 0] }}
-          transition={{ duration: 15, repeat: Infinity }}
+        {/* Glow orbs */}
+        <GlowOrb color="gold" size="xl" position={{ x: '5%', y: '20%' }} />
+        <GlowOrb color="primary" size="lg" position={{ x: '90%', y: '60%' }} />
+        <GlowOrb color="mixed" size="lg" position={{ x: '50%', y: '90%' }} />
+
+        {/* Subtle sparkles */}
+        <SparkleEffect count={15} colors={['gold', 'white']} minSize={2} maxSize={4} />
+
+        {/* Rising particles */}
+        <ParticleField density="low" variant="subtle" />
+
+        {/* Grid pattern with gold tint */}
+        <div
+          className="absolute inset-0 opacity-[0.02]"
+          style={{
+            backgroundImage: `linear-gradient(rgba(234, 179, 8, 0.5) 1px, transparent 1px),
+                             linear-gradient(90deg, rgba(234, 179, 8, 0.5) 1px, transparent 1px)`,
+            backgroundSize: '60px 60px',
+          }}
         />
       </div>
 
-      {/* Header */}
-      <header className="relative z-10 border-b border-dark-800">
+      {/* Header with gold accents */}
+      <header className="relative z-30 border-b border-gold-500/10 bg-dark-950/80 backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
           {/* Logo */}
-          <div className="flex items-center gap-3">
-            <LogoIcon size="md" />
-            <span className="text-2xl font-bold text-white">Dirmegle</span>
-          </div>
+          <Logo size="md" variant="gold" />
 
           {/* User info */}
           <div className="flex items-center gap-4">
             {/* Notifications */}
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              className="relative p-2 rounded-lg text-dark-400 hover:text-white hover:bg-dark-800 transition-colors"
-            >
-              <Bell size={20} />
-              <span className="absolute top-1 right-1 w-2 h-2 bg-primary-500 rounded-full" />
-            </motion.button>
+            <NotificationDropdown />
 
             {/* Settings */}
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              className="p-2 rounded-lg text-dark-400 hover:text-white hover:bg-dark-800 transition-colors"
-            >
-              <Settings size={20} />
-            </motion.button>
+            <div className="relative z-50" ref={settingsMenuRef}>
+              <motion.button
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={() => setShowSettingsMenu(!showSettingsMenu)}
+                className="p-2 rounded-lg text-dark-400 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+              >
+                <Settings size={20} />
+              </motion.button>
 
-            {/* Profile */}
+              {/* Settings Dropdown with gold styling */}
+              <AnimatePresence>
+                {showSettingsMenu && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -10, scale: 0.95 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -10, scale: 0.95 }}
+                    transition={{ duration: 0.15 }}
+                    className="absolute right-0 mt-2 w-56 rounded-xl bg-dark-800/95 backdrop-blur-xl border border-gold-500/20 shadow-glass-gold z-[100]"
+                  >
+                    <div className="p-2">
+                      <button
+                        onClick={() => {
+                          navigate('/profile')
+                          setShowSettingsMenu(false)
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+                      >
+                        <User size={18} />
+                        <span>Profile</span>
+                      </button>
+                      <button
+                        onClick={() => setShowSettingsMenu(false)}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+                      >
+                        <Moon size={18} />
+                        <span>Appearance</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          navigate('/guidelines')
+                          setShowSettingsMenu(false)
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+                      >
+                        <HelpCircle size={18} />
+                        <span>Help & Guidelines</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          navigate('/tutorial')
+                          setShowSettingsMenu(false)
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+                      >
+                        <BookOpen size={18} />
+                        <span>Tutorial</span>
+                      </button>
+                    </div>
+                    <div className="border-t border-gold-500/10 p-2">
+                      <button
+                        onClick={() => {
+                          navigate('/privacy')
+                          setShowSettingsMenu(false)
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+                      >
+                        <Shield size={18} />
+                        <span>Privacy Policy</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          navigate('/terms')
+                          setShowSettingsMenu(false)
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+                      >
+                        <FileText size={18} />
+                        <span>Terms of Service</span>
+                      </button>
+                    </div>
+                    <div className="border-t border-gold-500/10 p-2">
+                      <button
+                        onClick={handleLogout}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors"
+                      >
+                        <LogOut size={18} />
+                        <span>Log out</span>
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
+            {/* Profile with gold border */}
             <motion.button
               whileHover={{ scale: 1.02 }}
               onClick={() => navigate('/profile')}
-              className="flex items-center gap-3 p-2 pr-4 rounded-xl bg-dark-800 hover:bg-dark-700 transition-colors"
+              className="flex items-center gap-3 p-2 pr-4 rounded-xl bg-dark-800/80 border border-gold-500/20 hover:border-gold-500/40 hover:bg-dark-700/80 transition-all shadow-inner-glow-gold"
             >
               <Avatar
                 src={user?.avatarUrl}
@@ -98,7 +213,9 @@ export function Lobby() {
                 tier={tier}
               />
               <div className="text-left hidden sm:block">
-                <div className="text-sm font-medium text-white">{user?.username || 'Guest'}</div>
+                <div className="text-sm font-medium bg-gradient-to-r from-gold-300 to-gold-500 bg-clip-text text-transparent">
+                  {user?.username || 'Guest'}
+                </div>
                 <div className="text-xs text-dark-400">Level {level}</div>
               </div>
             </motion.button>
@@ -115,10 +232,10 @@ export function Lobby() {
             animate={{ opacity: 1, x: 0 }}
             className="lg:col-span-1 space-y-6"
           >
-            {/* Profile card */}
-            <Card variant="glass" className="overflow-hidden">
-              {/* Header gradient */}
-              <div className="h-20 bg-gradient-to-r from-primary-600 to-accent-500 -m-6 mb-4" />
+            {/* Profile card with gold accents */}
+            <Card variant="glass" className="overflow-hidden border-gold-500/10">
+              {/* Header gradient with gold */}
+              <div className="h-20 bg-gradient-to-r from-gold-600/80 via-primary-600 to-accent-500 -m-6 mb-4" />
 
               <div className="relative -mt-14 flex flex-col items-center">
                 <Avatar
@@ -129,7 +246,7 @@ export function Lobby() {
                   online
                 />
 
-                <h3 className="text-xl font-bold text-white mt-3">
+                <h3 className="text-xl font-bold bg-gradient-to-r from-gold-300 to-gold-500 bg-clip-text text-transparent mt-3">
                   {user?.username || 'Guest'}
                 </h3>
 
@@ -144,10 +261,10 @@ export function Lobby() {
                   />
                 </div>
 
-                {/* Stats */}
-                <div className="grid grid-cols-3 gap-4 w-full mt-6 pt-6 border-t border-dark-700">
+                {/* Stats with gold highlight */}
+                <div className="grid grid-cols-3 gap-4 w-full mt-6 pt-6 border-t border-gold-500/10">
                   <div className="text-center">
-                    <div className="text-xl font-bold text-white">
+                    <div className="text-xl font-bold bg-gradient-to-r from-gold-300 to-gold-500 bg-clip-text text-transparent">
                       {karma.toLocaleString()}
                     </div>
                     <div className="text-xs text-dark-400">Karma</div>
@@ -164,9 +281,11 @@ export function Lobby() {
               </div>
             </Card>
 
-            {/* Quick stats */}
-            <Card variant="glass" padding="md">
-              <h4 className="font-semibold text-white mb-4">Today's Activity</h4>
+            {/* Quick stats with gold accents */}
+            <Card variant="glass" padding="md" className="border-gold-500/10">
+              <h4 className="font-semibold bg-gradient-to-r from-gold-300 to-gold-400 bg-clip-text text-transparent mb-4">
+                Today's Activity
+              </h4>
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-dark-400 text-sm">Matches</span>
@@ -178,7 +297,7 @@ export function Lobby() {
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-dark-400 text-sm">XP Earned</span>
-                  <span className="text-primary-400 font-medium">+320</span>
+                  <span className="text-gold-400 font-medium">+320</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-dark-400 text-sm">Karma</span>
@@ -194,17 +313,31 @@ export function Lobby() {
             animate={{ opacity: 1, y: 0 }}
             className="lg:col-span-2 space-y-8"
           >
-            {/* Header */}
+            {/* Header with premium badge */}
             <div>
-              <h1 className="text-3xl font-bold text-white mb-2">Ready to Connect?</h1>
+              <div className="flex items-center gap-3 mb-2">
+                <h1 className="text-3xl font-display font-bold text-white">Ready to Connect?</h1>
+                <motion.div
+                  animate={{ scale: [1, 1.1, 1] }}
+                  transition={{ duration: 2, repeat: Infinity }}
+                  className="px-3 py-1 rounded-full bg-gradient-to-r from-gold-500/20 to-gold-400/10 border border-gold-500/30"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-gold-400" />
+                    <span className="text-xs font-medium text-gold-300">Live</span>
+                  </div>
+                </motion.div>
+              </div>
               <p className="text-dark-400">
                 Choose your mode, select your interests, and find your perfect match
               </p>
             </div>
 
-            {/* Mode selector */}
-            <Card variant="glass" padding="lg">
-              <h3 className="text-lg font-semibold text-white mb-4">Choose Mode</h3>
+            {/* Mode selector with gold styling */}
+            <Card variant="glass" padding="lg" className="border-gold-500/10">
+              <h3 className="text-lg font-semibold bg-gradient-to-r from-gold-300 to-gold-400 bg-clip-text text-transparent mb-4">
+                Choose Mode
+              </h3>
               <ModeSelector
                 selectedMode={mode}
                 onSelectMode={setMode}
@@ -212,7 +345,7 @@ export function Lobby() {
             </Card>
 
             {/* Vibe selector */}
-            <Card variant="glass" padding="lg">
+            <Card variant="glass" padding="lg" className="border-gold-500/10">
               <VibeSelector
                 selectedVibe={selectedVibe}
                 onSelectVibe={setSelectedVibe}
@@ -220,7 +353,7 @@ export function Lobby() {
             </Card>
 
             {/* Interest tags */}
-            <Card variant="glass" padding="lg">
+            <Card variant="glass" padding="lg" className="border-gold-500/10">
               <InterestTags
                 selectedInterests={selectedInterests}
                 onToggleInterest={handleToggleInterest}
@@ -228,26 +361,43 @@ export function Lobby() {
               />
             </Card>
 
-            {/* Start button */}
+            {/* Start button with gold styling */}
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.3 }}
             >
+              {/* Error message */}
+              <AnimatePresence>
+                {error && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -10 }}
+                    className="mb-4 p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center gap-3"
+                  >
+                    <AlertCircle className="w-5 h-5 text-rose-400 flex-shrink-0" />
+                    <p className="text-rose-400 text-sm">{error}</p>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
               <Button
                 size="xl"
                 fullWidth
                 onClick={handleStartMatching}
-                rightIcon={<ArrowRight size={22} />}
-                className="py-5 text-lg"
+                rightIcon={isAuthenticated ? <ArrowRight size={22} /> : <LogIn size={22} />}
+                className="py-5 text-lg bg-gradient-to-r from-gold-500 via-gold-400 to-gold-500 hover:from-gold-400 hover:via-gold-300 hover:to-gold-400 text-dark-950 font-bold shadow-glow-gold-lg hover:shadow-glow-gold-xl transition-all"
               >
-                Start Matching
+                {isAuthenticated ? 'Start Matching' : 'Login to Match'}
               </Button>
 
               <p className="text-center text-dark-500 text-sm mt-3">
-                {selectedInterests.length > 0
-                  ? `Matching based on ${selectedInterests.length} interest${selectedInterests.length > 1 ? 's' : ''}`
-                  : 'Random matching - add interests for better matches'}
+                {!isAuthenticated
+                  ? 'Create an account or sign in to start matching'
+                  : selectedInterests.length > 0
+                    ? `Matching based on ${selectedInterests.length} interest${selectedInterests.length > 1 ? 's' : ''}`
+                    : 'Random matching - add interests for better matches'}
               </p>
             </motion.div>
           </motion.div>

@@ -172,7 +172,7 @@ export function Guidelines() {
                 <h2 className="text-2xl font-semibold text-white mb-4">Contact</h2>
                 <p>
                   Questions about these guidelines? Contact us at{' '}
-                  <a href="mailto:support@dirmegle.com" className="text-primary-400 hover:underline">support@dirmegle.com</a>
+                  <a href="mailto:dirhaven@gmail.com" className="text-primary-400 hover:underline">dirhaven@gmail.com</a>
                 </p>
               </section>
             </div>

@@ -1,0 +1,385 @@
+import { useState, useRef } from 'react'
+import { motion } from 'framer-motion'
+import { useNavigate } from 'react-router-dom'
+import {
+  ArrowLeft,
+  Camera,
+  Save,
+  X,
+  Twitter,
+  Instagram,
+  Youtube,
+  Globe,
+  Twitch,
+  Github,
+} from 'lucide-react'
+import { Card } from '@/components/ui/Card'
+import { Button } from '@/components/ui/Button'
+import { Avatar } from '@/components/ui/Avatar'
+import { TierBadge } from '@/components/ui/Badge'
+import { useAuthStore } from '@/stores/authStore'
+import { useUserStore } from '@/stores/userStore'
+import { cn } from '@/lib/utils'
+
+interface SocialLink {
+  platform: string
+  url: string
+  icon: typeof Twitter
+  placeholder: string
+  color: string
+}
+
+const SOCIAL_PLATFORMS: SocialLink[] = [
+  { platform: 'twitter', url: '', icon: Twitter, placeholder: 'https://twitter.com/username', color: 'text-sky-400' },
+  { platform: 'instagram', url: '', icon: Instagram, placeholder: 'https://instagram.com/username', color: 'text-pink-400' },
+  { platform: 'youtube', url: '', icon: Youtube, placeholder: 'https://youtube.com/@channel', color: 'text-red-400' },
+  { platform: 'twitch', url: '', icon: Twitch, placeholder: 'https://twitch.tv/username', color: 'text-purple-400' },
+  { platform: 'github', url: '', icon: Github, placeholder: 'https://github.com/username', color: 'text-gray-400' },
+  { platform: 'website', url: '', icon: Globe, placeholder: 'https://yourwebsite.com', color: 'text-emerald-400' },
+]
+
+export function EditProfile() {
+  const navigate = useNavigate()
+  const { user } = useAuthStore()
+  const { tier } = useUserStore()
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(user?.avatarUrl || null)
+  const [avatarFile, setAvatarFile] = useState<File | null>(null)
+  const [username, setUsername] = useState(user?.username || '')
+  const [bio, setBio] = useState('')
+  const [socialLinks, setSocialLinks] = useState<Record<string, string>>({})
+  const [isSaving, setIsSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const handleAvatarClick = () => {
+    fileInputRef.current?.click()
+  }
+
+  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    // Validate file type
+    if (!file.type.startsWith('image/')) {
+      setError('Please select an image file')
+      return
+    }
+
+    // Validate file size (max 5MB)
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Image must be less than 5MB')
+      return
+    }
+
+    setAvatarFile(file)
+    setError(null)
+
+    // Create preview
+    const reader = new FileReader()
+    reader.onloadend = () => {
+      setAvatarPreview(reader.result as string)
+    }
+    reader.readAsDataURL(file)
+  }
+
+  const handleRemoveAvatar = () => {
+    setAvatarPreview(null)
+    setAvatarFile(null)
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ''
+    }
+  }
+
+  const handleSocialLinkChange = (platform: string, url: string) => {
+    setSocialLinks((prev) => ({
+      ...prev,
+      [platform]: url,
+    }))
+  }
+
+  const handleSave = async () => {
+    setIsSaving(true)
+    setError(null)
+
+    try {
+      const apiUrl = import.meta.env.VITE_API_URL || ''
+
+      // Get auth token from localStorage
+      const authData = localStorage.getItem('dirmegle-auth')
+      let token = ''
+      if (authData) {
+        try {
+          const parsed = JSON.parse(authData)
+          token = parsed.state?.token || ''
+        } catch {
+          token = authData
+        }
+      }
+
+      // Build update payload - only include fields the API accepts
+      const updatePayload: Record<string, unknown> = {}
+
+      // If avatar was uploaded, convert to data URL for now
+      // In production, this would upload to a file service first
+      if (avatarPreview && avatarPreview !== user?.avatarUrl) {
+        updatePayload.avatarUrl = avatarPreview
+      }
+
+      // Note: username and bio updates would need backend schema updates
+      // For now, we only update what the API supports
+      if (Object.keys(updatePayload).length === 0) {
+        // No changes to save
+        navigate('/profile')
+        return
+      }
+
+      const response = await fetch(`${apiUrl}/api/users/me`, {
+        method: 'PATCH',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(updatePayload),
+      })
+
+      if (!response.ok) {
+        const data = await response.json()
+        throw new Error(data.error?.message || 'Failed to update profile')
+      }
+
+      const data = await response.json()
+      if (data.success) {
+        // Refresh auth state to get updated user
+        window.location.href = '/profile'
+        return
+      }
+
+      navigate('/profile')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save profile')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-dark-950">
+      {/* Background */}
+      <div className="fixed inset-0 pointer-events-none">
+        <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-primary-500/5 rounded-full blur-[150px]" />
+        <div className="absolute bottom-0 right-1/4 w-[400px] h-[400px] bg-accent-500/5 rounded-full blur-[120px]" />
+      </div>
+
+      {/* Header */}
+      <header className="relative z-10 border-b border-dark-800">
+        <div className="max-w-3xl mx-auto px-6 py-4 flex items-center justify-between">
+          <motion.button
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            onClick={() => navigate('/profile')}
+            className="flex items-center gap-2 text-dark-400 hover:text-white transition-colors"
+          >
+            <ArrowLeft size={20} />
+            <span>Cancel</span>
+          </motion.button>
+
+          <h1 className="text-lg font-semibold text-white">Edit Profile</h1>
+
+          <Button
+            size="sm"
+            leftIcon={<Save size={18} />}
+            onClick={handleSave}
+            disabled={isSaving}
+          >
+            {isSaving ? 'Saving...' : 'Save'}
+          </Button>
+        </div>
+      </header>
+
+      {/* Main content */}
+      <main className="relative z-10 max-w-3xl mx-auto px-6 py-8">
+        {/* Error message */}
+        {error && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mb-6 p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center gap-3"
+          >
+            <X className="w-5 h-5 text-rose-400 flex-shrink-0" />
+            <p className="text-rose-400 text-sm">{error}</p>
+          </motion.div>
+        )}
+
+        {/* Avatar section */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mb-8"
+        >
+          <Card variant="glass" padding="lg">
+            <h2 className="text-lg font-semibold text-white mb-6">Profile Picture</h2>
+
+            <div className="flex items-center gap-6">
+              <div className="relative">
+                <Avatar
+                  src={avatarPreview}
+                  name={username || 'User'}
+                  size="2xl"
+                  tier={tier}
+                />
+                <motion.button
+                  whileHover={{ scale: 1.1 }}
+                  whileTap={{ scale: 0.9 }}
+                  onClick={handleAvatarClick}
+                  className="absolute bottom-0 right-0 w-10 h-10 rounded-full bg-primary-600 hover:bg-primary-500 flex items-center justify-center shadow-lg transition-colors"
+                >
+                  <Camera size={18} className="text-white" />
+                </motion.button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleAvatarChange}
+                  className="hidden"
+                />
+              </div>
+
+              <div className="flex-1">
+                <p className="text-sm text-dark-300 mb-3">
+                  Upload a profile picture. Recommended size: 256x256px. Max size: 5MB.
+                </p>
+                <div className="flex items-center gap-3">
+                  <Button variant="secondary" size="sm" onClick={handleAvatarClick}>
+                    Upload Image
+                  </Button>
+                  {avatarPreview && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleRemoveAvatar}
+                      className="text-rose-400 hover:text-rose-300"
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </Card>
+        </motion.div>
+
+        {/* Basic info section */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.1 }}
+          className="mb-8"
+        >
+          <Card variant="glass" padding="lg">
+            <h2 className="text-lg font-semibold text-white mb-6">Basic Information</h2>
+
+            <div className="space-y-6">
+              {/* Username */}
+              <div>
+                <label htmlFor="username" className="block text-sm font-medium text-dark-300 mb-2">
+                  Display Name
+                </label>
+                <input
+                  id="username"
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  maxLength={30}
+                  className="w-full px-4 py-3 rounded-xl bg-dark-800/50 border border-dark-700 text-white placeholder-dark-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50 focus:border-primary-500 transition-all"
+                  placeholder="Enter your display name"
+                />
+                <p className="mt-1 text-xs text-dark-500">{username.length}/30 characters</p>
+              </div>
+
+              {/* Bio */}
+              <div>
+                <label htmlFor="bio" className="block text-sm font-medium text-dark-300 mb-2">
+                  Bio
+                </label>
+                <textarea
+                  id="bio"
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  maxLength={200}
+                  rows={4}
+                  className="w-full px-4 py-3 rounded-xl bg-dark-800/50 border border-dark-700 text-white placeholder-dark-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50 focus:border-primary-500 transition-all resize-none"
+                  placeholder="Tell others a bit about yourself..."
+                />
+                <p className="mt-1 text-xs text-dark-500">{bio.length}/200 characters</p>
+              </div>
+            </div>
+          </Card>
+        </motion.div>
+
+        {/* Social links section */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.2 }}
+          className="mb-8"
+        >
+          <Card variant="glass" padding="lg">
+            <h2 className="text-lg font-semibold text-white mb-2">Social Links</h2>
+            <p className="text-sm text-dark-400 mb-6">
+              Add your social media profiles so others can connect with you.
+            </p>
+
+            <div className="space-y-4">
+              {SOCIAL_PLATFORMS.map((social) => (
+                <div key={social.platform} className="flex items-center gap-3">
+                  <div
+                    className={cn(
+                      'w-10 h-10 rounded-lg flex items-center justify-center bg-dark-800',
+                      social.color
+                    )}
+                  >
+                    <social.icon size={20} />
+                  </div>
+                  <input
+                    type="url"
+                    value={socialLinks[social.platform] || ''}
+                    onChange={(e) => handleSocialLinkChange(social.platform, e.target.value)}
+                    placeholder={social.placeholder}
+                    className="flex-1 px-4 py-2.5 rounded-xl bg-dark-800/50 border border-dark-700 text-white placeholder-dark-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50 focus:border-primary-500 transition-all text-sm"
+                  />
+                </div>
+              ))}
+            </div>
+          </Card>
+        </motion.div>
+
+        {/* Tier badge display */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.3 }}
+        >
+          <Card variant="glass" padding="lg">
+            <h2 className="text-lg font-semibold text-white mb-2">Profile Badge</h2>
+            <p className="text-sm text-dark-400 mb-6">
+              Your tier badge is displayed on your profile and in matches.
+            </p>
+
+            <div className="flex items-center gap-4 p-4 rounded-xl bg-dark-800/50">
+              <TierBadge tier={tier} size="lg" />
+              <div>
+                <p className="text-white font-medium capitalize">{tier} Tier</p>
+                <p className="text-sm text-dark-400">
+                  Earn more karma to rank up and unlock new badges.
+                </p>
+              </div>
+            </div>
+          </Card>
+        </motion.div>
+      </main>
+    </div>
+  )
+}
+
+export default EditProfile

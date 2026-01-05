@@ -12,7 +12,9 @@ export const SCHEMA = {
       id TEXT PRIMARY KEY,
       username TEXT NOT NULL UNIQUE,
       email TEXT NOT NULL UNIQUE,
-      password_hash TEXT NOT NULL,
+      password_hash TEXT NOT NULL DEFAULT '',
+      google_id TEXT UNIQUE,
+      github_id TEXT UNIQUE,
       karma_xp INTEGER NOT NULL DEFAULT 0,
       tier TEXT NOT NULL DEFAULT 'newbie',
       avatar_url TEXT,
@@ -88,6 +90,23 @@ export const SCHEMA = {
       FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE SET NULL
     )
   `,
+
+  /**
+   * Notifications table - User notifications
+   */
+  notifications: `
+    CREATE TABLE IF NOT EXISTS notifications (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      type TEXT NOT NULL,
+      title TEXT NOT NULL,
+      message TEXT NOT NULL,
+      metadata TEXT,
+      read INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `,
 } as const;
 
 /**
@@ -100,6 +119,8 @@ export const INDEXES = [
   'CREATE INDEX IF NOT EXISTS idx_users_karma_xp ON users(karma_xp DESC)',
   'CREATE INDEX IF NOT EXISTS idx_users_tier ON users(tier)',
   'CREATE INDEX IF NOT EXISTS idx_users_last_active ON users(last_active_at DESC)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_id ON users(google_id) WHERE google_id IS NOT NULL',
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_github_id ON users(github_id) WHERE github_id IS NOT NULL',
 
   // Sessions indexes
   'CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id)',
@@ -121,6 +142,11 @@ export const INDEXES = [
   'CREATE INDEX IF NOT EXISTS idx_reports_reported ON reports(reported_id)',
   'CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status)',
   'CREATE INDEX IF NOT EXISTS idx_reports_match ON reports(match_id)',
+
+  // Notifications indexes
+  'CREATE INDEX IF NOT EXISTS idx_notifications_user_id ON notifications(user_id)',
+  'CREATE INDEX IF NOT EXISTS idx_notifications_read ON notifications(user_id, read)',
+  'CREATE INDEX IF NOT EXISTS idx_notifications_created_at ON notifications(created_at DESC)',
 ] as const;
 
 /**
@@ -131,6 +157,8 @@ export interface DbUser {
   username: string;
   email: string;
   password_hash: string;
+  google_id: string | null;
+  github_id: string | null;
   karma_xp: number;
   tier: string;
   avatar_url: string | null;
@@ -178,5 +206,16 @@ export interface DbReport {
   reason: string;
   details: string | null;
   status: string;
+  created_at: string;
+}
+
+export interface DbNotification {
+  id: string;
+  user_id: string;
+  type: string;
+  title: string;
+  message: string;
+  metadata: string | null;
+  read: number;
   created_at: string;
 }

@@ -1,4 +1,5 @@
-import { motion } from 'framer-motion'
+import { useState, useRef, useEffect } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -10,6 +11,12 @@ import {
   Award,
   Gamepad2,
   MessageCircle,
+  Moon,
+  HelpCircle,
+  BookOpen,
+  Shield,
+  FileText,
+  LogOut,
 } from 'lucide-react'
 import { Card, CardHeader, CardContent } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -19,11 +26,25 @@ import { ProgressBar, XPProgressBar } from '@/components/ui/ProgressBar'
 import { useAuthStore } from '@/stores/authStore'
 import { useUserStore } from '@/stores/userStore'
 import { cn } from '@/lib/utils'
+import { SparkleEffect, GlowOrb } from '@/components/effects'
 
 export function Profile() {
   const navigate = useNavigate()
   const { user, logout } = useAuthStore()
   const { karma, level, xp, xpToNextLevel, tier, stats, achievements } = useUserStore()
+  const [showSettingsMenu, setShowSettingsMenu] = useState(false)
+  const settingsMenuRef = useRef<HTMLDivElement>(null)
+
+  // Close menu when clicking outside
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (settingsMenuRef.current && !settingsMenuRef.current.contains(event.target as Node)) {
+        setShowSettingsMenu(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
 
   const handleLogout = () => {
     logout()
@@ -34,28 +55,119 @@ export function Profile() {
     <div className="min-h-screen bg-dark-950">
       {/* Background */}
       <div className="fixed inset-0 pointer-events-none">
-        <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-primary-500/5 rounded-full blur-[150px]" />
-        <div className="absolute bottom-0 right-1/4 w-[400px] h-[400px] bg-accent-500/5 rounded-full blur-[120px]" />
+        <GlowOrb color="gold" size="xl" position={{ x: '20%', y: '30%' }} />
+        <GlowOrb color="primary" size="lg" position={{ x: '80%', y: '60%' }} />
+        <SparkleEffect count={12} colors={['gold', 'white']} minSize={2} maxSize={4} />
       </div>
 
       {/* Header */}
-      <header className="relative z-10 border-b border-dark-800">
+      <header className="relative z-10 border-b border-gold-500/10 bg-dark-950/80 backdrop-blur-xl">
         <div className="max-w-5xl mx-auto px-6 py-4 flex items-center justify-between">
           <motion.button
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
             onClick={() => navigate('/lobby')}
-            className="flex items-center gap-2 text-dark-400 hover:text-white transition-colors"
+            className="flex items-center gap-2 text-dark-400 hover:text-gold-300 transition-colors"
           >
             <ArrowLeft size={20} />
             <span>Back to Lobby</span>
           </motion.button>
 
           <div className="flex items-center gap-3">
-            <Button variant="ghost" size="sm" leftIcon={<Settings size={18} />}>
-              Settings
-            </Button>
-            <Button variant="secondary" size="sm" leftIcon={<Edit3 size={18} />}>
+            {/* Settings dropdown */}
+            <div className="relative z-50" ref={settingsMenuRef}>
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={<Settings size={18} />}
+                onClick={() => setShowSettingsMenu(!showSettingsMenu)}
+                className="text-dark-400 hover:text-gold-300"
+              >
+                Settings
+              </Button>
+
+              <AnimatePresence>
+                {showSettingsMenu && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -10, scale: 0.95 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -10, scale: 0.95 }}
+                    transition={{ duration: 0.15 }}
+                    className="absolute right-0 mt-2 w-56 rounded-xl bg-dark-800/95 backdrop-blur-xl border border-gold-500/20 shadow-glass-gold z-[100]"
+                  >
+                    <div className="p-2">
+                      <button
+                        onClick={() => {
+                          setShowSettingsMenu(false)
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+                      >
+                        <Moon size={18} />
+                        <span>Appearance</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          navigate('/guidelines')
+                          setShowSettingsMenu(false)
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+                      >
+                        <HelpCircle size={18} />
+                        <span>Help & Guidelines</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          navigate('/tutorial')
+                          setShowSettingsMenu(false)
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+                      >
+                        <BookOpen size={18} />
+                        <span>Tutorial</span>
+                      </button>
+                    </div>
+                    <div className="border-t border-gold-500/10 p-2">
+                      <button
+                        onClick={() => {
+                          navigate('/privacy')
+                          setShowSettingsMenu(false)
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+                      >
+                        <Shield size={18} />
+                        <span>Privacy Policy</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          navigate('/terms')
+                          setShowSettingsMenu(false)
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+                      >
+                        <FileText size={18} />
+                        <span>Terms of Service</span>
+                      </button>
+                    </div>
+                    <div className="border-t border-gold-500/10 p-2">
+                      <button
+                        onClick={handleLogout}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors"
+                      >
+                        <LogOut size={18} />
+                        <span>Log out</span>
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<Edit3 size={18} />}
+              onClick={() => navigate('/profile/edit')}
+              className="border-gold-500/30 hover:border-gold-500/50 hover:bg-gold-500/10"
+            >
               Edit Profile
             </Button>
           </div>
@@ -70,9 +182,9 @@ export function Profile() {
           animate={{ opacity: 1, y: 0 }}
           className="mb-8"
         >
-          <Card variant="glass" className="overflow-hidden">
-            {/* Cover gradient */}
-            <div className="h-32 bg-gradient-to-r from-primary-600 via-purple-500 to-accent-500 -m-6 mb-4" />
+          <Card variant="glass" className="overflow-hidden border-gold-500/10">
+            {/* Cover gradient with gold */}
+            <div className="h-32 bg-gradient-to-r from-gold-600/80 via-primary-600 via-purple-500 to-accent-500 -m-6 mb-4" />
 
             <div className="relative flex flex-col sm:flex-row sm:items-end gap-6 -mt-20 px-2">
               {/* Avatar */}
@@ -89,7 +201,7 @@ export function Profile() {
               {/* Info */}
               <div className="flex-1 pb-2">
                 <div className="flex items-center gap-3 mb-2">
-                  <h1 className="text-2xl font-bold text-white">
+                  <h1 className="text-2xl font-bold bg-gradient-to-r from-gold-300 to-gold-500 bg-clip-text text-transparent">
                     {user?.username || 'Anonymous'}
                   </h1>
                   <TierBadge tier={tier} />
@@ -112,9 +224,9 @@ export function Profile() {
               {/* Quick stats */}
               <div className="flex gap-6 pb-2">
                 <div className="text-center">
-                  <div className="text-2xl font-bold text-white flex items-center gap-1">
+                  <div className="text-2xl font-bold bg-gradient-to-r from-gold-300 to-gold-500 bg-clip-text text-transparent flex items-center gap-1">
                     {karma.toLocaleString()}
-                    <Star size={18} className="text-yellow-400" />
+                    <Star size={18} className="text-gold-400 animate-twinkle" />
                   </div>
                   <div className="text-xs text-dark-400">Karma</div>
                 </div>
@@ -148,7 +260,7 @@ export function Profile() {
               icon: Clock,
               label: 'Total Time',
               value: Math.round(stats.totalDuration / 60) + ' min',
-              color: 'primary',
+              color: 'gold',
             },
             {
               icon: TrendingUp,
@@ -175,18 +287,26 @@ export function Profile() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: i * 0.1 }}
             >
-              <Card variant="glass" padding="md" hoverable>
+              <Card variant="glass" padding="md" hoverable className="border-gold-500/10">
                 <div className="flex items-center gap-3">
                   <div
                     className={cn(
                       'w-10 h-10 rounded-lg flex items-center justify-center',
-                      `bg-${stat.color}-500/20`
+                      stat.color === 'gold' ? 'bg-gold-500/20' : `bg-${stat.color}-500/20`
                     )}
                   >
-                    <stat.icon className={`w-5 h-5 text-${stat.color}-400`} />
+                    <stat.icon className={cn(
+                      'w-5 h-5',
+                      stat.color === 'gold' ? 'text-gold-400' : `text-${stat.color}-400`
+                    )} />
                   </div>
                   <div>
-                    <div className="text-xl font-bold text-white">{stat.value}</div>
+                    <div className={cn(
+                      'text-xl font-bold',
+                      stat.color === 'gold' ? 'bg-gradient-to-r from-gold-300 to-gold-500 bg-clip-text text-transparent' : 'text-white'
+                    )}>
+                      {stat.value}
+                    </div>
                     <div className="text-xs text-dark-400">{stat.label}</div>
                   </div>
                 </div>
@@ -203,9 +323,9 @@ export function Profile() {
             animate={{ opacity: 1, x: 0 }}
             transition={{ delay: 0.2 }}
           >
-            <Card variant="glass" padding="lg">
+            <Card variant="glass" padding="lg" className="border-gold-500/10">
               <CardHeader
-                title="Achievements"
+                title={<span className="bg-gradient-to-r from-gold-300 to-gold-400 bg-clip-text text-transparent">Achievements</span>}
                 description={`${achievements.filter((a) => a.unlockedAt).length} unlocked`}
                 action={
                   <Badge variant="primary">{achievements.length} total</Badge>
@@ -226,7 +346,7 @@ export function Profile() {
                       className={cn(
                         'flex items-center gap-4 p-3 rounded-xl transition-colors',
                         achievement.unlocked
-                          ? 'bg-dark-800/50'
+                          ? 'bg-dark-800/50 border border-gold-500/10'
                           : 'bg-dark-800/20 opacity-50'
                       )}
                     >
@@ -240,7 +360,7 @@ export function Profile() {
                         </div>
                       </div>
                       {achievement.unlocked && (
-                        <Award className="w-5 h-5 text-primary-400" />
+                        <Award className="w-5 h-5 text-gold-400" />
                       )}
                     </motion.div>
                   ))}
@@ -255,9 +375,9 @@ export function Profile() {
             animate={{ opacity: 1, x: 0 }}
             transition={{ delay: 0.3 }}
           >
-            <Card variant="glass" padding="lg">
+            <Card variant="glass" padding="lg" className="border-gold-500/10">
               <CardHeader
-                title="Tier Progress"
+                title={<span className="bg-gradient-to-r from-gold-300 to-gold-400 bg-clip-text text-transparent">Tier Progress</span>}
                 description="Earn karma to rank up"
               />
               <CardContent>

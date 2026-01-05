@@ -3,9 +3,12 @@ import { Routes, Route, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Landing } from '@/pages/Landing'
 import { Auth } from '@/pages/Auth'
+import { AuthCallback } from '@/pages/AuthCallback'
 import { Lobby } from '@/pages/Lobby'
 import { Match } from '@/pages/Match'
 import { Profile } from '@/pages/Profile'
+import { EditProfile } from '@/pages/EditProfile'
+import { Tutorial } from '@/pages/Tutorial'
 import { Terms } from '@/pages/Terms'
 import { Privacy } from '@/pages/Privacy'
 import { Guidelines } from '@/pages/Guidelines'
@@ -91,6 +94,14 @@ function App() {
           }
         />
         <Route
+          path="/auth/callback"
+          element={
+            <AnimatedPage>
+              <AuthCallback />
+            </AnimatedPage>
+          }
+        />
+        <Route
           path="/lobby"
           element={
             <AnimatedPage>
@@ -111,6 +122,22 @@ function App() {
           element={
             <AnimatedPage>
               <Profile />
+            </AnimatedPage>
+          }
+        />
+        <Route
+          path="/profile/edit"
+          element={
+            <AnimatedPage>
+              <EditProfile />
+            </AnimatedPage>
+          }
+        />
+        <Route
+          path="/tutorial"
+          element={
+            <AnimatedPage>
+              <Tutorial />
             </AnimatedPage>
           }
         />

@@ -10,19 +10,25 @@ import { getActiveRoomsCount, cleanupStaleRooms } from './services/rooms.js';
 // Configuration
 const PORT = parseInt(process.env.PORT || '4501', 10);
 const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN || 'http://localhost:4502';
+const NODE_ENV = process.env.NODE_ENV || 'development';
+const isDev = NODE_ENV !== 'production';
 
 // Create Fastify instance
 const app = Fastify({
-  logger: {
-    level: process.env.LOG_LEVEL || 'info',
-    transport: {
-      target: 'pino-pretty',
-      options: {
-        translateTime: 'HH:MM:ss Z',
-        ignore: 'pid,hostname',
+  logger: isDev
+    ? {
+        level: process.env.LOG_LEVEL || 'debug',
+        transport: {
+          target: 'pino-pretty',
+          options: {
+            translateTime: 'HH:MM:ss Z',
+            ignore: 'pid,hostname',
+          },
+        },
+      }
+    : {
+        level: process.env.LOG_LEVEL || 'info',
       },
-    },
-  },
 });
 
 // Register CORS

@@ -19,6 +19,40 @@ const DB_PATH = process.env.DATABASE_PATH || join(DB_DIR, 'dirmegle.db');
 let db: Database.Database | null = null;
 
 /**
+ * Run migrations to add missing columns to existing tables
+ */
+function runMigrations(database: Database.Database): void {
+  const migrations = [
+    // Add OAuth columns to users table if they don't exist
+    // Note: SQLite doesn't allow UNIQUE in ALTER TABLE, so we add columns without UNIQUE
+    // and create unique indexes separately in the INDEXES array
+    {
+      check: `SELECT COUNT(*) as count FROM pragma_table_info('users') WHERE name = 'google_id'`,
+      migrate: `ALTER TABLE users ADD COLUMN google_id TEXT`,
+      description: 'Add google_id column to users'
+    },
+    {
+      check: `SELECT COUNT(*) as count FROM pragma_table_info('users') WHERE name = 'github_id'`,
+      migrate: `ALTER TABLE users ADD COLUMN github_id TEXT`,
+      description: 'Add github_id column to users'
+    }
+  ];
+
+  for (const migration of migrations) {
+    try {
+      const result = database.prepare(migration.check).get() as { count: number };
+      if (result.count === 0) {
+        database.exec(migration.migrate);
+        console.log(`[DB] Migration: ${migration.description}`);
+      }
+    } catch (error) {
+      console.error(`[DB] Migration error (${migration.description}):`, error);
+      // Don't throw - continue with other migrations
+    }
+  }
+}
+
+/**
  * Initialize the database connection and create tables
  */
 export function initDatabase(): Database.Database {
@@ -58,13 +92,19 @@ export function initDatabase(): Database.Database {
     }
   }
 
+  // Run migrations to add missing columns to existing tables
+  runMigrations(db);
+
   // Create indexes
   for (const indexSQL of INDEXES) {
     try {
       db.exec(indexSQL);
     } catch (error) {
-      console.error(`[DB] Error creating index:`, error);
-      throw error;
+      // Ignore index errors for columns that might not exist yet
+      const errorMsg = String(error);
+      if (!errorMsg.includes('no such column')) {
+        console.error(`[DB] Error creating index:`, error);
+      }
     }
   }
 

@@ -65,8 +65,8 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
 
 Card.displayName = 'Card'
 
-export interface CardHeaderProps extends HTMLAttributes<HTMLDivElement> {
-  title?: string
+export interface CardHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
+  title?: ReactNode
   description?: string
   action?: ReactNode
 }

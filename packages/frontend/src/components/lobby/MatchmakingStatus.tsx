@@ -26,6 +26,23 @@ export function MatchmakingStatus({
   const [elapsedTime, setElapsedTime] = useState(0)
   const [dots, setDots] = useState('')
 
+  // Auto-scroll to top and lock body scroll when modal opens
+  useEffect(() => {
+    if (isQueuing) {
+      // Scroll to top of page immediately
+      window.scrollTo({ top: 0, behavior: 'instant' })
+      // Lock body scroll
+      document.body.style.overflow = 'hidden'
+    } else {
+      // Restore body scroll
+      document.body.style.overflow = ''
+    }
+
+    return () => {
+      document.body.style.overflow = ''
+    }
+  }, [isQueuing])
+
   // Elapsed time counter
   useEffect(() => {
     if (!isQueuing) {

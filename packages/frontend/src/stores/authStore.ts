@@ -45,21 +45,34 @@ export const useAuthStore = create<AuthState>()(
       login: async (email, password) => {
         set({ isLoading: true, error: null })
         try {
-          const response = await fetch('/api/auth/login', {
+          const apiUrl = import.meta.env.VITE_API_URL || ''
+          const response = await fetch(`${apiUrl}/api/auth/login`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email, password }),
           })
 
-          if (!response.ok) {
-            const data = await response.json()
-            throw new Error(data.message || 'Login failed')
+          const data = await response.json()
+
+          if (!response.ok || !data.success) {
+            throw new Error(data.error?.message || data.message || 'Login failed')
           }
 
-          const data = await response.json()
+          // Map API response to store format
+          const userData = data.data.user
           set({
-            user: data.user,
-            token: data.token,
+            user: {
+              id: userData.id,
+              username: userData.username,
+              email: userData.email,
+              avatarUrl: userData.avatarUrl,
+              tier: userData.tier || 'bronze',
+              level: 1,
+              xp: userData.karmaXP || 0,
+              karma: userData.karmaXP || 0,
+              createdAt: userData.createdAt || new Date().toISOString(),
+            },
+            token: data.data.token,
             isAuthenticated: true,
             isLoading: false,
           })
@@ -75,21 +88,34 @@ export const useAuthStore = create<AuthState>()(
       register: async (username, email, password) => {
         set({ isLoading: true, error: null })
         try {
-          const response = await fetch('/api/auth/register', {
+          const apiUrl = import.meta.env.VITE_API_URL || ''
+          const response = await fetch(`${apiUrl}/api/auth/register`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ username, email, password }),
           })
 
-          if (!response.ok) {
-            const data = await response.json()
-            throw new Error(data.message || 'Registration failed')
+          const data = await response.json()
+
+          if (!response.ok || !data.success) {
+            throw new Error(data.error?.message || data.message || 'Registration failed')
           }
 
-          const data = await response.json()
+          // Map API response to store format
+          const userData = data.data.user
           set({
-            user: data.user,
-            token: data.token,
+            user: {
+              id: userData.id,
+              username: userData.username,
+              email: userData.email,
+              avatarUrl: userData.avatarUrl,
+              tier: userData.tier || 'bronze',
+              level: 1,
+              xp: userData.karmaXP || 0,
+              karma: userData.karmaXP || 0,
+              createdAt: userData.createdAt || new Date().toISOString(),
+            },
+            token: data.data.token,
             isAuthenticated: true,
             isLoading: false,
           })

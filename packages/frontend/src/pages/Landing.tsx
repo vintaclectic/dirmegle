@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
@@ -10,47 +11,40 @@ import {
   MessageCircle,
   Gamepad2,
   Globe,
+  Sparkles,
+  Crown,
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Logo, LogoIcon } from '@/components/ui/Logo'
+import { ContactModal } from '@/components/ContactModal'
+import { SparkleEffect, ParticleField, GlowOrb } from '@/components/effects'
 
 export function Landing() {
   const navigate = useNavigate()
+  const [showContactModal, setShowContactModal] = useState(false)
 
   return (
     <div className="min-h-screen bg-dark-950 overflow-hidden">
-      {/* Animated background */}
+      {/* Animated background with luxury feel */}
       <div className="fixed inset-0 pointer-events-none">
-        {/* Gradient orbs */}
-        <motion.div
-          className="absolute top-0 -left-40 w-96 h-96 bg-primary-500/30 rounded-full blur-[100px]"
-          animate={{
-            x: [0, 100, 0],
-            y: [0, 50, 0],
-          }}
-          transition={{ duration: 20, repeat: Infinity, ease: 'linear' }}
-        />
-        <motion.div
-          className="absolute bottom-0 right-0 w-96 h-96 bg-accent-500/20 rounded-full blur-[100px]"
-          animate={{
-            x: [0, -100, 0],
-            y: [0, -50, 0],
-          }}
-          transition={{ duration: 15, repeat: Infinity, ease: 'linear' }}
-        />
-        <motion.div
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-purple-500/10 rounded-full blur-[150px]"
-          animate={{ scale: [1, 1.2, 1] }}
-          transition={{ duration: 10, repeat: Infinity }}
-        />
+        {/* Gradient orbs with gold */}
+        <GlowOrb color="gold" size="xl" position={{ x: '10%', y: '20%' }} />
+        <GlowOrb color="primary" size="lg" position={{ x: '80%', y: '60%' }} />
+        <GlowOrb color="mixed" size="xl" position={{ x: '50%', y: '80%' }} />
 
-        {/* Grid pattern */}
+        {/* Sparkle effect layer */}
+        <SparkleEffect count={25} colors={['gold', 'primary', 'white']} />
+
+        {/* Rising particles */}
+        <ParticleField density="low" variant="luxury" />
+
+        {/* Grid pattern with gold tint */}
         <div
-          className="absolute inset-0 opacity-5"
+          className="absolute inset-0 opacity-[0.03]"
           style={{
-            backgroundImage: `linear-gradient(rgba(139, 92, 246, 0.3) 1px, transparent 1px),
-                             linear-gradient(90deg, rgba(139, 92, 246, 0.3) 1px, transparent 1px)`,
-            backgroundSize: '50px 50px',
+            backgroundImage: `linear-gradient(rgba(234, 179, 8, 0.5) 1px, transparent 1px),
+                             linear-gradient(90deg, rgba(234, 179, 8, 0.5) 1px, transparent 1px)`,
+            backgroundSize: '60px 60px',
           }}
         />
       </div>
@@ -61,7 +55,7 @@ export function Landing() {
           initial={{ opacity: 0, x: -20 }}
           animate={{ opacity: 1, x: 0 }}
         >
-          <Logo size="md" />
+          <Logo size="md" animated variant="gold" />
         </motion.div>
 
         <motion.div
@@ -69,10 +63,13 @@ export function Landing() {
           animate={{ opacity: 1, x: 0 }}
           className="flex items-center gap-4"
         >
-          <Button variant="ghost" onClick={() => navigate('/auth')}>
+          <Button variant="ghost" onClick={() => navigate('/auth')} className="text-gold-300 hover:text-gold-200">
             Sign In
           </Button>
-          <Button onClick={() => navigate('/auth?register=true')}>
+          <Button
+            onClick={() => navigate('/auth?register=true')}
+            className="bg-gradient-to-r from-gold-500 via-gold-400 to-gold-500 hover:from-gold-400 hover:via-gold-300 hover:to-gold-400 text-dark-950 font-semibold shadow-glow-gold"
+          >
             Get Started
           </Button>
         </motion.div>
@@ -88,22 +85,25 @@ export function Landing() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6 }}
             >
-              {/* Badge */}
+              {/* Premium Badge */}
               <motion.div
                 initial={{ opacity: 0, scale: 0.8 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ delay: 0.2 }}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary-500/10 border border-primary-500/20 mb-6"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-gradient-to-r from-gold-500/20 to-gold-400/10 border border-gold-500/30 mb-6 shadow-glow-gold animate-pulse-gold"
               >
-                <Zap className="w-4 h-4 text-primary-400" />
-                <span className="text-sm text-primary-300">Next-Gen Social Discovery</span>
+                <Crown className="w-4 h-4 text-gold-400" />
+                <span className="text-sm font-medium text-gold-300">Premium Social Discovery</span>
+                <Sparkles className="w-4 h-4 text-gold-400" />
               </motion.div>
 
-              {/* Headline */}
-              <h1 className="text-5xl lg:text-7xl font-bold text-white mb-6 leading-tight">
-                Meet Your
+              {/* Headline with gold gradient */}
+              <h1 className="text-5xl lg:text-7xl font-display font-bold mb-6 leading-tight">
+                <span className="text-white">Meet Your</span>
                 <br />
-                <span className="gradient-text-animated">Perfect Vibe</span>
+                <span className="bg-gradient-to-r from-gold-300 via-gold-400 to-gold-500 bg-clip-text text-transparent animate-gradient-x bg-[length:200%_auto]">
+                  Perfect Vibe
+                </span>
               </h1>
 
               {/* Subheadline */}
@@ -112,37 +112,34 @@ export function Landing() {
                 Video chat, play games, and build real connections.
               </p>
 
-              {/* CTA buttons */}
+              {/* CTA buttons with gold styling */}
               <div className="flex flex-wrap gap-4">
                 <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
                   <Button
                     size="xl"
                     onClick={() => navigate('/lobby')}
                     rightIcon={<ArrowRight size={20} />}
-                    className="group"
+                    className="bg-gradient-to-r from-gold-500 via-gold-400 to-gold-500 hover:from-gold-400 hover:via-gold-300 hover:to-gold-400 text-dark-950 font-bold shadow-glow-gold-lg hover:shadow-glow-gold-xl transition-all"
                   >
                     Start Matching
-                    <motion.span
-                      className="absolute inset-0 rounded-2xl bg-white/20 opacity-0 group-hover:opacity-100 transition-opacity"
-                      layoutId="button-hover"
-                    />
                   </Button>
                 </motion.div>
                 <Button
                   size="xl"
                   variant="outline"
-                  onClick={() => navigate('/auth')}
+                  onClick={() => navigate('/tutorial')}
+                  className="border-gold-500/40 text-gold-300 hover:bg-gold-500/10 hover:border-gold-400/60"
                 >
                   Learn More
                 </Button>
               </div>
 
-              {/* Stats */}
+              {/* Stats with gold accents */}
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.4 }}
-                className="flex gap-8 mt-12 pt-8 border-t border-dark-700"
+                className="flex gap-8 mt-12 pt-8 border-t border-gold-500/20"
               >
                 {[
                   { value: '50K+', label: 'Active Users' },
@@ -151,8 +148,10 @@ export function Landing() {
                 ].map((stat, i) => (
                   <div key={i}>
                     <div className="flex items-center gap-1">
-                      <span className="text-2xl font-bold text-white">{stat.value}</span>
-                      {stat.icon && <stat.icon className="w-5 h-5 text-yellow-400" />}
+                      <span className="text-2xl font-bold bg-gradient-to-r from-gold-300 to-gold-500 bg-clip-text text-transparent">
+                        {stat.value}
+                      </span>
+                      {stat.icon && <stat.icon className="w-5 h-5 text-gold-400 animate-twinkle" />}
                     </div>
                     <span className="text-sm text-dark-400">{stat.label}</span>
                   </div>
@@ -160,16 +159,16 @@ export function Landing() {
               </motion.div>
             </motion.div>
 
-            {/* Right content - Hero visual */}
+            {/* Right content - Hero visual with glassmorphism */}
             <motion.div
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ duration: 0.6, delay: 0.2 }}
               className="relative"
             >
-              {/* Main card */}
-              <div className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-dark-800 to-dark-900 border border-dark-700 p-1">
-                <div className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-dark-800">
+              {/* Main card with luxury glass effect */}
+              <div className="relative rounded-3xl overflow-hidden bg-glass-dark border border-gold-500/20 p-1 shadow-glass-gold animate-border-glow">
+                <div className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-dark-800/80 backdrop-blur-xl">
                   {/* Mock video grid */}
                   <div className="grid grid-cols-2 gap-2 p-4 h-full">
                     {[1, 2, 3, 4].map((i) => (
@@ -178,56 +177,65 @@ export function Landing() {
                         initial={{ opacity: 0, scale: 0.8 }}
                         animate={{ opacity: 1, scale: 1 }}
                         transition={{ delay: 0.3 + i * 0.1 }}
-                        className="rounded-xl bg-gradient-to-br from-dark-700 to-dark-800 overflow-hidden relative"
+                        className="rounded-xl bg-gradient-to-br from-dark-700/80 to-dark-800/80 backdrop-blur-sm overflow-hidden relative border border-dark-600/50"
                       >
-                        {/* Placeholder avatar */}
+                        {/* Placeholder avatar with gold ring */}
                         <div className="absolute inset-0 flex items-center justify-center">
-                          <div className="w-16 h-16 rounded-full bg-gradient-to-br from-primary-500/50 to-accent-500/50" />
+                          <div className="w-16 h-16 rounded-full bg-gradient-to-br from-gold-400/40 via-primary-500/40 to-accent-500/40 border-2 border-gold-400/30 animate-pulse-gold" />
                         </div>
                         {/* Status indicator */}
-                        <div className="absolute bottom-2 left-2 flex items-center gap-1.5 px-2 py-1 rounded-full bg-black/50 backdrop-blur-sm">
-                          <div className="w-2 h-2 rounded-full bg-emerald-500" />
-                          <span className="text-xs text-white">User {i}</span>
+                        <div className="absolute bottom-2 left-2 flex items-center gap-1.5 px-2 py-1 rounded-full bg-dark-900/70 backdrop-blur-sm border border-gold-500/20">
+                          <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                          <span className="text-xs text-gold-200">User {i}</span>
                         </div>
                       </motion.div>
                     ))}
                   </div>
 
-                  {/* Overlay controls */}
-                  <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2 px-4 py-2 rounded-xl bg-dark-900/80 backdrop-blur-xl border border-dark-600">
-                    <div className="w-10 h-10 rounded-full bg-dark-700 flex items-center justify-center">
-                      <Video className="w-5 h-5 text-white" />
-                    </div>
-                    <div className="w-10 h-10 rounded-full bg-rose-600 flex items-center justify-center">
-                      <ArrowRight className="w-5 h-5 text-white" />
-                    </div>
-                    <div className="w-10 h-10 rounded-full bg-dark-700 flex items-center justify-center">
-                      <MessageCircle className="w-5 h-5 text-white" />
-                    </div>
+                  {/* Overlay controls with glass effect */}
+                  <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2 px-4 py-2 rounded-xl bg-dark-900/60 backdrop-blur-xl border border-gold-500/20 shadow-glass">
+                    <motion.div
+                      whileHover={{ scale: 1.1 }}
+                      className="w-10 h-10 rounded-full bg-dark-700/80 border border-gold-500/30 flex items-center justify-center cursor-pointer"
+                    >
+                      <Video className="w-5 h-5 text-gold-300" />
+                    </motion.div>
+                    <motion.div
+                      whileHover={{ scale: 1.1 }}
+                      className="w-10 h-10 rounded-full bg-gradient-to-r from-gold-500 to-gold-400 flex items-center justify-center cursor-pointer shadow-glow-gold"
+                    >
+                      <ArrowRight className="w-5 h-5 text-dark-950" />
+                    </motion.div>
+                    <motion.div
+                      whileHover={{ scale: 1.1 }}
+                      className="w-10 h-10 rounded-full bg-dark-700/80 border border-gold-500/30 flex items-center justify-center cursor-pointer"
+                    >
+                      <MessageCircle className="w-5 h-5 text-gold-300" />
+                    </motion.div>
                   </div>
                 </div>
               </div>
 
-              {/* Floating elements */}
+              {/* Floating elements with luxury styling */}
               <motion.div
                 animate={{ y: [0, -10, 0] }}
                 transition={{ duration: 3, repeat: Infinity }}
-                className="absolute -top-6 -right-6 px-4 py-3 rounded-xl bg-accent-500/20 border border-accent-500/30 backdrop-blur-xl"
+                className="absolute -top-6 -right-6 px-4 py-3 rounded-xl bg-glass-gold border border-gold-500/30 backdrop-blur-xl shadow-glow-gold"
               >
                 <div className="flex items-center gap-2">
-                  <Gamepad2 className="w-5 h-5 text-accent-400" />
-                  <span className="text-sm font-medium text-accent-300">Play Games</span>
+                  <Gamepad2 className="w-5 h-5 text-gold-400" />
+                  <span className="text-sm font-medium text-gold-200">Play Games</span>
                 </div>
               </motion.div>
 
               <motion.div
                 animate={{ y: [0, 10, 0] }}
                 transition={{ duration: 4, repeat: Infinity }}
-                className="absolute -bottom-4 -left-4 px-4 py-3 rounded-xl bg-primary-500/20 border border-primary-500/30 backdrop-blur-xl"
+                className="absolute -bottom-4 -left-4 px-4 py-3 rounded-xl bg-glass-gold border border-gold-500/30 backdrop-blur-xl shadow-glow-gold"
               >
                 <div className="flex items-center gap-2">
-                  <Globe className="w-5 h-5 text-primary-400" />
-                  <span className="text-sm font-medium text-primary-300">Global Matching</span>
+                  <Globe className="w-5 h-5 text-gold-400" />
+                  <span className="text-sm font-medium text-gold-200">Global Matching</span>
                 </div>
               </motion.div>
             </motion.div>
@@ -235,8 +243,8 @@ export function Landing() {
         </div>
       </section>
 
-      {/* Features section */}
-      <section className="relative z-10 px-6 py-24 lg:px-12 bg-dark-900/50">
+      {/* Features section with gold accents */}
+      <section className="relative z-10 px-6 py-24 lg:px-12 bg-gradient-to-b from-transparent via-dark-900/50 to-transparent">
         <div className="max-w-7xl mx-auto">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -244,8 +252,12 @@ export function Landing() {
             viewport={{ once: true }}
             className="text-center mb-16"
           >
-            <h2 className="text-4xl lg:text-5xl font-bold text-white mb-4">
-              Why Dirmegle?
+            <h2 className="text-4xl lg:text-5xl font-display font-bold mb-4">
+              <span className="text-white">Why </span>
+              <span className="bg-gradient-to-r from-gold-300 via-gold-400 to-gold-500 bg-clip-text text-transparent">
+                Dirmegle
+              </span>
+              <span className="text-white">?</span>
             </h2>
             <p className="text-xl text-dark-400 max-w-2xl mx-auto">
               We've reimagined random video chat for the modern age
@@ -258,25 +270,33 @@ export function Landing() {
                 icon: Users,
                 title: 'Smart Matching',
                 description: 'Our AI matches you with people who share your interests and vibe',
-                color: 'primary',
+                gradient: 'from-gold-500/20 to-gold-400/10',
+                iconColor: 'text-gold-400',
+                borderColor: 'border-gold-500/20',
               },
               {
                 icon: Shield,
                 title: 'Safe & Secure',
                 description: 'Advanced moderation and karma system keeps the community positive',
-                color: 'emerald',
+                gradient: 'from-emerald-500/20 to-emerald-400/10',
+                iconColor: 'text-emerald-400',
+                borderColor: 'border-emerald-500/20',
               },
               {
                 icon: Gamepad2,
                 title: 'Mini Games',
                 description: 'Break the ice with built-in games like trivia and truth or dare',
-                color: 'accent',
+                gradient: 'from-accent-500/20 to-accent-400/10',
+                iconColor: 'text-accent-400',
+                borderColor: 'border-accent-500/20',
               },
               {
                 icon: Zap,
                 title: 'Instant Connect',
                 description: 'No signups required to start - just click and meet someone new',
-                color: 'amber',
+                gradient: 'from-primary-500/20 to-primary-400/10',
+                iconColor: 'text-primary-400',
+                borderColor: 'border-primary-500/20',
               },
             ].map((feature, i) => (
               <motion.div
@@ -285,13 +305,11 @@ export function Landing() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ delay: i * 0.1 }}
-                whileHover={{ y: -4 }}
-                className="p-6 rounded-2xl bg-dark-800/50 border border-dark-700 hover:border-dark-600 transition-all"
+                whileHover={{ y: -4, scale: 1.02 }}
+                className={`p-6 rounded-2xl bg-gradient-to-br ${feature.gradient} backdrop-blur-xl border ${feature.borderColor} hover:shadow-glass transition-all`}
               >
-                <div
-                  className={`w-12 h-12 rounded-xl mb-4 flex items-center justify-center bg-${feature.color}-500/20`}
-                >
-                  <feature.icon className={`w-6 h-6 text-${feature.color}-400`} />
+                <div className={`w-12 h-12 rounded-xl mb-4 flex items-center justify-center bg-dark-800/50 border ${feature.borderColor}`}>
+                  <feature.icon className={`w-6 h-6 ${feature.iconColor}`} />
                 </div>
                 <h3 className="text-lg font-semibold text-white mb-2">{feature.title}</h3>
                 <p className="text-dark-400 text-sm">{feature.description}</p>
@@ -301,46 +319,67 @@ export function Landing() {
         </div>
       </section>
 
-      {/* CTA section */}
+      {/* CTA section with luxury glass */}
       <section className="relative z-10 px-6 py-24 lg:px-12">
         <div className="max-w-4xl mx-auto text-center">
           <motion.div
             initial={{ opacity: 0, scale: 0.9 }}
             whileInView={{ opacity: 1, scale: 1 }}
             viewport={{ once: true }}
-            className="p-12 rounded-3xl bg-gradient-to-br from-primary-500/20 to-accent-500/20 border border-primary-500/30"
+            className="relative p-12 rounded-3xl overflow-hidden"
           >
-            <h2 className="text-4xl lg:text-5xl font-bold text-white mb-4">
-              Ready to Meet Your Match?
-            </h2>
-            <p className="text-xl text-dark-300 mb-8">
-              Join thousands of people making real connections every day
-            </p>
-            <Button
-              size="xl"
-              onClick={() => navigate('/lobby')}
-              rightIcon={<ArrowRight size={20} />}
-            >
-              Start Matching Now
-            </Button>
+            {/* Background layers */}
+            <div className="absolute inset-0 bg-gradient-to-br from-gold-500/10 via-primary-500/10 to-accent-500/10" />
+            <div className="absolute inset-0 bg-glass-gold" />
+            <div className="absolute inset-0 border border-gold-500/30 rounded-3xl" />
+
+            {/* Sparkle overlay */}
+            <SparkleEffect count={15} colors={['gold', 'white']} className="opacity-50" />
+
+            <div className="relative z-10">
+              <h2 className="text-4xl lg:text-5xl font-display font-bold text-white mb-4">
+                Ready to Meet Your{' '}
+                <span className="bg-gradient-to-r from-gold-300 via-gold-400 to-gold-500 bg-clip-text text-transparent">
+                  Match
+                </span>
+                ?
+              </h2>
+              <p className="text-xl text-dark-300 mb-8">
+                Join thousands of people making real connections every day
+              </p>
+              <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
+                <Button
+                  size="xl"
+                  onClick={() => navigate('/lobby')}
+                  rightIcon={<ArrowRight size={20} />}
+                  className="bg-gradient-to-r from-gold-500 via-gold-400 to-gold-500 hover:from-gold-400 hover:via-gold-300 hover:to-gold-400 text-dark-950 font-bold shadow-glow-gold-lg hover:shadow-glow-gold-xl transition-all"
+                >
+                  Start Matching Now
+                </Button>
+              </motion.div>
+            </div>
           </motion.div>
         </div>
       </section>
 
-      {/* Footer */}
-      <footer className="relative z-10 px-6 py-8 lg:px-12 border-t border-dark-800">
+      {/* Footer with gold accents */}
+      <footer className="relative z-10 px-6 py-8 lg:px-12 border-t border-gold-500/10">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
-            <LogoIcon size="sm" />
+            <LogoIcon size="sm" variant="gold" />
             <span className="text-dark-400">2025 Dirmegle. All rights reserved.</span>
           </div>
           <div className="flex items-center gap-6 text-dark-400 text-sm">
-            <a href="#" className="hover:text-white transition-colors">Privacy</a>
-            <a href="#" className="hover:text-white transition-colors">Terms</a>
-            <a href="#" className="hover:text-white transition-colors">Contact</a>
+            <button onClick={() => navigate('/privacy')} className="hover:text-gold-300 transition-colors">Privacy</button>
+            <button onClick={() => navigate('/terms')} className="hover:text-gold-300 transition-colors">Terms</button>
+            <button onClick={() => navigate('/guidelines')} className="hover:text-gold-300 transition-colors">Guidelines</button>
+            <button onClick={() => setShowContactModal(true)} className="hover:text-gold-300 transition-colors">Contact</button>
           </div>
         </div>
       </footer>
+
+      {/* Contact Modal */}
+      <ContactModal isOpen={showContactModal} onClose={() => setShowContactModal(false)} />
     </div>
   )
 }
