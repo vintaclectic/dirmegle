@@ -12,8 +12,10 @@ import {
   Check,
   Trash2,
   X,
+  Zap,
 } from 'lucide-react'
 import { useNotificationStore, NotificationType } from '@/stores/notificationStore'
+import { useDemoNotifications } from '@/hooks/useNotificationSocket'
 import { cn } from '@/lib/utils'
 
 const NOTIFICATION_ICONS: Record<NotificationType, typeof TrendingUp> = {
@@ -67,6 +69,7 @@ export function NotificationDropdown() {
     deleteNotification,
     clearAll,
   } = useNotificationStore()
+  const { triggerRandomDemo } = useDemoNotifications()
 
   // Fetch notifications on mount and periodically
   useEffect(() => {
@@ -124,6 +127,17 @@ export function NotificationDropdown() {
             <div className="flex items-center justify-between px-4 py-3 border-b border-dark-700">
               <h3 className="text-sm font-semibold text-white">Notifications</h3>
               <div className="flex items-center gap-2">
+                {/* Demo button for testing */}
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    triggerRandomDemo()
+                  }}
+                  className="p-1 text-dark-400 hover:text-gold-400 transition-colors"
+                  title="Test notification"
+                >
+                  <Zap size={14} />
+                </button>
                 {unreadCount > 0 && (
                   <button
                     onClick={() => markAllAsRead()}

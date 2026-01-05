@@ -20,8 +20,18 @@ export interface Notification {
   createdAt: string
 }
 
+export interface ToastNotification extends Notification {
+  actions?: Array<{
+    label: string
+    onClick: () => void
+    variant?: 'primary' | 'secondary'
+  }>
+  duration?: number
+}
+
 interface NotificationState {
   notifications: Notification[]
+  toasts: ToastNotification[]
   unreadCount: number
   isLoading: boolean
   error: string | null
@@ -34,6 +44,11 @@ interface NotificationState {
   deleteNotification: (id: string) => Promise<void>
   clearAll: () => Promise<void>
   addNotification: (notification: Notification) => void
+
+  // Toast actions
+  addToast: (toast: ToastNotification) => void
+  removeToast: (id: string) => void
+  clearToasts: () => void
 }
 
 const getAuthToken = (): string => {
@@ -49,6 +64,7 @@ const getAuthToken = (): string => {
 
 export const useNotificationStore = create<NotificationState>()((set, get) => ({
   notifications: [],
+  toasts: [],
   unreadCount: 0,
   isLoading: false,
   error: null,
@@ -196,6 +212,25 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
       notifications: [notification, ...state.notifications],
       unreadCount: notification.read ? state.unreadCount : state.unreadCount + 1,
     }))
+  },
+
+  // Toast actions
+  addToast: (toast: ToastNotification) => {
+    set((state) => ({
+      toasts: [...state.toasts, toast].slice(-5), // Keep max 5 toasts
+    }))
+    // Also add to notifications list
+    get().addNotification(toast)
+  },
+
+  removeToast: (id: string) => {
+    set((state) => ({
+      toasts: state.toasts.filter((t) => t.id !== id),
+    }))
+  },
+
+  clearToasts: () => {
+    set({ toasts: [] })
   },
 }))
 

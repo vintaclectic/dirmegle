@@ -13,6 +13,7 @@ import { Terms } from '@/pages/Terms'
 import { Privacy } from '@/pages/Privacy'
 import { Guidelines } from '@/pages/Guidelines'
 import { AgeVerificationModal } from '@/components/legal/AgeVerificationModal'
+import { NotificationToastContainer } from '@/components/notifications'
 
 // Page transition variants
 const pageVariants = {
@@ -67,6 +68,9 @@ function App() {
 
   return (
     <>
+      {/* Global Toast Notifications */}
+      <NotificationToastContainer />
+
       {showAgeModal && (
         <AgeVerificationModal
           onVerified={() => setIsAgeVerified(true)}
