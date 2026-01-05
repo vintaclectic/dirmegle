@@ -1,0 +1,53 @@
+<svg width="32" height="32" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="gold-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde047" />
+      <stop offset="50%" stop-color="#eab308" />
+      <stop offset="100%" stop-color="#ca8a04" />
+    </linearGradient>
+    <linearGradient id="bg-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1a1a2e" />
+      <stop offset="100%" stop-color="#0f0f1a" />
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2" result="coloredBlur" />
+      <feMerge>
+        <feMergeNode in="coloredBlur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Background circle -->
+  <circle cx="50" cy="50" r="48" fill="url(#bg-gradient)" />
+  <circle cx="50" cy="50" r="46" fill="none" stroke="url(#gold-gradient)" stroke-width="2" opacity="0.3" />
+
+  <!-- Logo mark -->
+  <g filter="url(#glow)">
+    <!-- Left arc -->
+    <path
+      d="M 25 50 C 25 30, 40 15, 50 15 C 60 15, 70 22, 75 35"
+      stroke="url(#gold-gradient)"
+      stroke-width="8"
+      stroke-linecap="round"
+      fill="none"
+    />
+    <!-- Right arc -->
+    <path
+      d="M 75 65 C 70 78, 60 85, 50 85 C 40 85, 25 70, 25 50"
+      stroke="url(#gold-gradient)"
+      stroke-width="8"
+      stroke-linecap="round"
+      fill="none"
+    />
+    <!-- Connection point -->
+    <circle cx="75" cy="50" r="6" fill="url(#gold-gradient)" />
+    <!-- Center dot -->
+    <circle cx="50" cy="50" r="4" fill="url(#gold-gradient)" />
+  </g>
+
+  <!-- Sparkle accents -->
+  <circle cx="20" cy="25" r="2" fill="#fde047" opacity="0.8" />
+  <circle cx="80" cy="20" r="1.5" fill="#eab308" opacity="0.6" />
+  <circle cx="85" cy="75" r="2" fill="#fde047" opacity="0.7" />
+</svg>
