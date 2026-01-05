@@ -29,17 +29,22 @@ export function MatchmakingStatus({
   // Auto-scroll to top and lock body scroll when modal opens
   useEffect(() => {
     if (isQueuing) {
-      // Scroll to top of page immediately
-      window.scrollTo({ top: 0, behavior: 'instant' })
+      // Scroll to top of page immediately using multiple methods for compatibility
+      window.scrollTo(0, 0)
+      document.documentElement.scrollTop = 0
+      document.body.scrollTop = 0
       // Lock body scroll
       document.body.style.overflow = 'hidden'
+      document.documentElement.style.overflow = 'hidden'
     } else {
       // Restore body scroll
       document.body.style.overflow = ''
+      document.documentElement.style.overflow = ''
     }
 
     return () => {
       document.body.style.overflow = ''
+      document.documentElement.style.overflow = ''
     }
   }, [isQueuing])
 
