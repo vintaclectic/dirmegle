@@ -12,6 +12,7 @@ import {
   Globe,
   Twitch,
   Github,
+  CheckCircle,
 } from 'lucide-react'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -40,7 +41,7 @@ const SOCIAL_PLATFORMS: SocialLink[] = [
 
 export function EditProfile() {
   const navigate = useNavigate()
-  const { user } = useAuthStore()
+  const { user, setUser } = useAuthStore()
   const { tier } = useUserStore()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -51,6 +52,7 @@ export function EditProfile() {
   const [socialLinks, setSocialLinks] = useState<Record<string, string>>({})
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState(false)
 
   const handleAvatarClick = () => {
     fileInputRef.current?.click()
@@ -101,6 +103,7 @@ export function EditProfile() {
   const handleSave = async () => {
     setIsSaving(true)
     setError(null)
+    setSuccess(false)
 
     try {
       const apiUrl = import.meta.env.VITE_API_URL || ''
@@ -115,6 +118,10 @@ export function EditProfile() {
         } catch {
           token = authData
         }
+      }
+
+      if (!token) {
+        throw new Error('Not authenticated. Please log in again.')
       }
 
       // Build update payload - only include fields the API accepts
@@ -143,15 +150,26 @@ export function EditProfile() {
         body: JSON.stringify(updatePayload),
       })
 
+      const data = await response.json()
+
       if (!response.ok) {
-        const data = await response.json()
-        throw new Error(data.error?.message || 'Failed to update profile')
+        throw new Error(data.error?.message || data.error?.details?.[0]?.message || 'Failed to update profile')
       }
 
-      const data = await response.json()
-      if (data.success) {
-        // Refresh auth state to get updated user
-        window.location.href = '/profile'
+      if (data.success && data.data) {
+        // Update the user in auth store with new data
+        if (user) {
+          setUser({
+            ...user,
+            avatarUrl: data.data.avatarUrl || user.avatarUrl,
+          })
+        }
+
+        setSuccess(true)
+        // Navigate after a brief delay to show success state
+        setTimeout(() => {
+          navigate('/profile')
+        }, 1000)
         return
       }
 
@@ -199,6 +217,18 @@ export function EditProfile() {
 
       {/* Main content */}
       <main className="relative z-10 max-w-3xl mx-auto px-6 py-8">
+        {/* Success message */}
+        {success && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mb-6 p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center gap-3"
+          >
+            <CheckCircle className="w-5 h-5 text-emerald-400 flex-shrink-0" />
+            <p className="text-emerald-400 text-sm">Profile updated successfully!</p>
+          </motion.div>
+        )}
+
         {/* Error message */}
         {error && (
           <motion.div

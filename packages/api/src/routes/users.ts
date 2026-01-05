@@ -20,7 +20,14 @@ const updateProfileSchema = z.object({
     .array(z.string().min(1).max(30))
     .max(5, 'Maximum 5 vibe tags allowed')
     .optional(),
-  avatarUrl: z.string().url().optional().nullable(),
+  // Accept both regular URLs and data URLs (base64 images)
+  avatarUrl: z.string()
+    .refine(
+      (val) => val.startsWith('data:image/') || val.startsWith('http://') || val.startsWith('https://'),
+      { message: 'Must be a valid image URL or data URL' }
+    )
+    .optional()
+    .nullable(),
 });
 
 const paginationSchema = z.object({
