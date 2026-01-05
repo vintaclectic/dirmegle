@@ -61,7 +61,7 @@ export function Profile() {
       </div>
 
       {/* Header */}
-      <header className="relative z-10 border-b border-gold-500/10 bg-dark-950/80 backdrop-blur-xl">
+      <header className="relative z-50 border-b border-gold-500/10 bg-dark-950/80 backdrop-blur-xl">
         <div className="max-w-5xl mx-auto px-6 py-4 flex items-center justify-between">
           <motion.button
             whileHover={{ scale: 1.05 }}
@@ -75,7 +75,7 @@ export function Profile() {
 
           <div className="flex items-center gap-3">
             {/* Settings dropdown */}
-            <div className="relative z-50" ref={settingsMenuRef}>
+            <div className="relative" ref={settingsMenuRef}>
               <Button
                 variant="ghost"
                 size="sm"
