@@ -33,18 +33,37 @@ export function Profile() {
   const { user, logout } = useAuthStore()
   const { karma, level, xp, xpToNextLevel, tier, stats, achievements } = useUserStore()
   const [showSettingsMenu, setShowSettingsMenu] = useState(false)
+  const [menuPosition, setMenuPosition] = useState({ top: 0, right: 0 })
   const settingsMenuRef = useRef<HTMLDivElement>(null)
+  const settingsButtonRef = useRef<HTMLButtonElement>(null)
 
   // Close menu when clicking outside
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
-      if (settingsMenuRef.current && !settingsMenuRef.current.contains(event.target as Node)) {
+      if (
+        settingsMenuRef.current &&
+        !settingsMenuRef.current.contains(event.target as Node) &&
+        settingsButtonRef.current &&
+        !settingsButtonRef.current.contains(event.target as Node)
+      ) {
         setShowSettingsMenu(false)
       }
     }
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
+
+  // Calculate dropdown position
+  const handleSettingsClick = () => {
+    if (settingsButtonRef.current) {
+      const rect = settingsButtonRef.current.getBoundingClientRect()
+      setMenuPosition({
+        top: rect.bottom + 8,
+        right: window.innerWidth - rect.right,
+      })
+    }
+    setShowSettingsMenu(!showSettingsMenu)
+  }
 
   const handleLogout = () => {
     logout()
@@ -75,91 +94,17 @@ export function Profile() {
 
           <div className="flex items-center gap-3">
             {/* Settings dropdown */}
-            <div className="relative" ref={settingsMenuRef}>
+            <div className="relative">
               <Button
+                ref={settingsButtonRef}
                 variant="ghost"
                 size="sm"
                 leftIcon={<Settings size={18} />}
-                onClick={() => setShowSettingsMenu(!showSettingsMenu)}
+                onClick={handleSettingsClick}
                 className="text-dark-400 hover:text-gold-300"
               >
                 Settings
               </Button>
-
-              <AnimatePresence>
-                {showSettingsMenu && (
-                  <motion.div
-                    initial={{ opacity: 0, y: -10, scale: 0.95 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -10, scale: 0.95 }}
-                    transition={{ duration: 0.15 }}
-                    className="absolute right-0 mt-2 w-56 rounded-xl bg-dark-800/95 backdrop-blur-xl border border-gold-500/20 shadow-glass-gold z-[100]"
-                  >
-                    <div className="p-2">
-                      <button
-                        onClick={() => {
-                          setShowSettingsMenu(false)
-                        }}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
-                      >
-                        <Moon size={18} />
-                        <span>Appearance</span>
-                      </button>
-                      <button
-                        onClick={() => {
-                          navigate('/guidelines')
-                          setShowSettingsMenu(false)
-                        }}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
-                      >
-                        <HelpCircle size={18} />
-                        <span>Help & Guidelines</span>
-                      </button>
-                      <button
-                        onClick={() => {
-                          navigate('/tutorial')
-                          setShowSettingsMenu(false)
-                        }}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
-                      >
-                        <BookOpen size={18} />
-                        <span>Tutorial</span>
-                      </button>
-                    </div>
-                    <div className="border-t border-gold-500/10 p-2">
-                      <button
-                        onClick={() => {
-                          navigate('/privacy')
-                          setShowSettingsMenu(false)
-                        }}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
-                      >
-                        <Shield size={18} />
-                        <span>Privacy Policy</span>
-                      </button>
-                      <button
-                        onClick={() => {
-                          navigate('/terms')
-                          setShowSettingsMenu(false)
-                        }}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
-                      >
-                        <FileText size={18} />
-                        <span>Terms of Service</span>
-                      </button>
-                    </div>
-                    <div className="border-t border-gold-500/10 p-2">
-                      <button
-                        onClick={handleLogout}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors"
-                      >
-                        <LogOut size={18} />
-                        <span>Log out</span>
-                      </button>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
             </div>
             <Button
               variant="secondary"
@@ -173,6 +118,86 @@ export function Profile() {
           </div>
         </div>
       </header>
+
+      {/* Settings dropdown - rendered as fixed portal to avoid z-index issues */}
+      <AnimatePresence>
+        {showSettingsMenu && (
+          <motion.div
+            ref={settingsMenuRef}
+            initial={{ opacity: 0, y: -10, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.95 }}
+            transition={{ duration: 0.15 }}
+            className="fixed w-56 rounded-xl bg-dark-800 border border-gold-500/20 shadow-2xl"
+            style={{
+              top: menuPosition.top,
+              right: menuPosition.right,
+              zIndex: 99999,
+            }}
+          >
+            <div className="p-2">
+              <button
+                onClick={() => setShowSettingsMenu(false)}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+              >
+                <Moon size={18} />
+                <span>Appearance</span>
+              </button>
+              <button
+                onClick={() => {
+                  navigate('/guidelines')
+                  setShowSettingsMenu(false)
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+              >
+                <HelpCircle size={18} />
+                <span>Help & Guidelines</span>
+              </button>
+              <button
+                onClick={() => {
+                  navigate('/tutorial')
+                  setShowSettingsMenu(false)
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+              >
+                <BookOpen size={18} />
+                <span>Tutorial</span>
+              </button>
+            </div>
+            <div className="border-t border-gold-500/10 p-2">
+              <button
+                onClick={() => {
+                  navigate('/privacy')
+                  setShowSettingsMenu(false)
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+              >
+                <Shield size={18} />
+                <span>Privacy Policy</span>
+              </button>
+              <button
+                onClick={() => {
+                  navigate('/terms')
+                  setShowSettingsMenu(false)
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+              >
+                <FileText size={18} />
+                <span>Terms of Service</span>
+              </button>
+            </div>
+            <div className="border-t border-gold-500/10 p-2">
+              <button
+                onClick={handleLogout}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors"
+              >
+                <LogOut size={18} />
+                <span>Log out</span>
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Main content */}
       <main className="relative z-10 max-w-5xl mx-auto px-6 py-8">
