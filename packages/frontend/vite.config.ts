@@ -13,9 +13,23 @@ const libsodiumESM = path.resolve(
   '../../node_modules/libsodium/dist/modules-esm/libsodium.mjs'
 )
 
+// Vite plugin to resolve libsodium in both dev (esbuild) and build (rollup) modes
+function resolveSodium() {
+  return {
+    name: 'resolve-libsodium',
+    enforce: 'pre' as const,
+    resolveId(source: string, importer: string | undefined) {
+      if (source === './libsodium.mjs' && importer?.includes('libsodium-wrappers')) {
+        return { id: libsodiumESM, external: false }
+      }
+      return null
+    },
+  }
+}
+
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), resolveSodium()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -42,21 +56,27 @@ export default defineConfig({
   },
   optimizeDeps: {
     include: ['libsodium-wrappers'],
-  },
-  build: {
-    target: 'esnext',
-    rollupOptions: {
+    esbuildOptions: {
+      target: 'esnext',
       plugins: [
         {
-          name: 'resolve-libsodium',
-          resolveId(source: string, importer: string | undefined) {
-            if (source === './libsodium.mjs' && importer?.includes('libsodium-wrappers')) {
-              return { id: libsodiumESM, external: false }
-            }
-            return null
+          name: 'resolve-libsodium-esbuild',
+          setup(build) {
+            build.onResolve({ filter: /^\.\/libsodium\.mjs$/ }, (args) => {
+              if (args.importer.includes('libsodium-wrappers')) {
+                return { path: libsodiumESM }
+              }
+              return null
+            })
           },
         },
       ],
     },
+  },
+  esbuild: {
+    target: 'esnext',
+  },
+  build: {
+    target: 'esnext',
   },
 })

@@ -176,30 +176,54 @@ When `relayOnlyMode` is enabled:
 
 ### libsodium + Vite/Rollup
 
-libsodium-wrappers requires special build handling:
+libsodium-wrappers requires special build handling for both dev (esbuild) and production (Rollup) modes:
+
+1. **Module resolution**: `libsodium-wrappers` ESM imports `./libsodium.mjs` which is in the separate `libsodium` package. Both esbuild and Rollup need a custom resolver.
+2. **Top-level await**: `libsodium.mjs` uses top-level await. Both `esbuild.target` and `build.target` must be set to `'esnext'`.
 
 ```typescript
 // vite.config.ts
 const libsodiumESM = path.resolve(__dirname, '../../node_modules/libsodium/dist/modules-esm/libsodium.mjs')
 
+// Vite plugin for Rollup (build) and Vite module resolution (dev serve)
+function resolveSodium() {
+  return {
+    name: 'resolve-libsodium',
+    enforce: 'pre' as const,
+    resolveId(source, importer) {
+      if (source === './libsodium.mjs' && importer?.includes('libsodium-wrappers')) {
+        return { id: libsodiumESM, external: false }
+      }
+      return null
+    }
+  }
+}
+
 export default defineConfig({
-  optimizeDeps: { include: ['libsodium-wrappers'] },
-  build: {
-    target: 'esnext', // Required for top-level await in libsodium
-    rollupOptions: {
+  plugins: [react(), resolveSodium()],
+  esbuild: { target: 'esnext' },             // Dev mode: top-level await
+  build: { target: 'esnext' },               // Prod mode: top-level await
+  optimizeDeps: {
+    include: ['libsodium-wrappers'],
+    esbuildOptions: {
+      target: 'esnext',                       // optimizeDeps pre-bundling
       plugins: [{
-        name: 'resolve-libsodium',
-        resolveId(source, importer) {
-          if (source === './libsodium.mjs' && importer?.includes('libsodium-wrappers')) {
-            return { id: libsodiumESM, external: false }
-          }
-          return null
+        name: 'resolve-libsodium-esbuild',
+        setup(build) {
+          build.onResolve({ filter: /^\.\/libsodium\.mjs$/ }, (args) => {
+            if (args.importer.includes('libsodium-wrappers')) {
+              return { path: libsodiumESM }
+            }
+            return null
+          })
         }
       }]
     }
   }
 })
 ```
+
+This same configuration must be applied to any package that imports libsodium-wrappers (frontend, mobile).
 
 ## Persistence
 
