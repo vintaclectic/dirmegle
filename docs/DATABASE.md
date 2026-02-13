@@ -104,6 +104,22 @@ CREATE TABLE notifications (
 );
 ```
 
+### Blind Karma Tokens Table (DTS||PES Phase 4)
+
+```sql
+CREATE TABLE blind_karma_tokens (
+  id TEXT PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
+  amount INTEGER NOT NULL,
+  redeemed_by TEXT,
+  redeemed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (redeemed_by) REFERENCES users(id) ON DELETE SET NULL
+);
+```
+
+Used for double-spend prevention in the blind signature karma system. The `token_hash` is the SHA-256 hash of the raw token, stored on redemption. The server never sees the original token during issuance (only the blinded version), preserving unlinkability.
+
 ## Indexes
 
 ```sql

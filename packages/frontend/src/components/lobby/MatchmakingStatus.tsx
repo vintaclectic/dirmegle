@@ -26,25 +26,35 @@ export function MatchmakingStatus({
   const [elapsedTime, setElapsedTime] = useState(0)
   const [dots, setDots] = useState('')
 
-  // Auto-scroll to top and lock body scroll when modal opens
+  // Lock body scroll when modal opens - don't force scroll position
   useEffect(() => {
     if (isQueuing) {
-      // Scroll to top of page immediately using multiple methods for compatibility
-      window.scrollTo(0, 0)
-      document.documentElement.scrollTop = 0
-      document.body.scrollTop = 0
-      // Lock body scroll
+      // Lock body scroll to prevent background scrolling
+      const scrollY = window.scrollY
+      document.body.style.position = 'fixed'
+      document.body.style.top = `-${scrollY}px`
+      document.body.style.left = '0'
+      document.body.style.right = '0'
       document.body.style.overflow = 'hidden'
-      document.documentElement.style.overflow = 'hidden'
     } else {
-      // Restore body scroll
+      // Restore scroll position
+      const scrollY = document.body.style.top
+      document.body.style.position = ''
+      document.body.style.top = ''
+      document.body.style.left = ''
+      document.body.style.right = ''
       document.body.style.overflow = ''
-      document.documentElement.style.overflow = ''
+      if (scrollY) {
+        window.scrollTo(0, parseInt(scrollY || '0', 10) * -1)
+      }
     }
 
     return () => {
+      document.body.style.position = ''
+      document.body.style.top = ''
+      document.body.style.left = ''
+      document.body.style.right = ''
       document.body.style.overflow = ''
-      document.documentElement.style.overflow = ''
     }
   }, [isQueuing])
 
@@ -83,20 +93,32 @@ export function MatchmakingStatus({
     <AnimatePresence>
       {isQueuing && (
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 20 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 20 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
           className={cn(
-            'fixed inset-0 z-50 flex items-center justify-center p-4',
-            'bg-dark-950/90 backdrop-blur-xl',
+            'fixed inset-0 z-[9999] flex items-center justify-center',
+            'bg-dark-950/95 backdrop-blur-xl',
             className
           )}
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            width: '100vw',
+            height: '100vh',
+            minHeight: '100vh',
+            overflow: 'auto',
+          }}
         >
           <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-            className="relative max-w-md w-full"
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.9 }}
+            transition={{ delay: 0.1, type: 'spring', stiffness: 300, damping: 30 }}
+            className="relative max-w-md w-full mx-4 my-auto"
           >
             {/* Main card */}
             <div className="relative p-8 rounded-3xl bg-dark-900 border border-dark-700 shadow-2xl">

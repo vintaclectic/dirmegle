@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Star, Sparkles, TrendingUp, Award } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useUserStore } from '@/stores/userStore'
 
 export interface KarmaEvent {
   id: string
@@ -150,8 +151,12 @@ function KarmaNotification({ event, onDismiss }: KarmaNotificationProps) {
 }
 
 // Hook for managing karma popups
+// Also persists XP/karma changes to the user store so progress bars update
 export function useKarmaPopups() {
   const [events, setEvents] = useState<KarmaEvent[]>([])
+  const userStoreAddXP = useUserStore((s) => s.addXP)
+  const userStoreAddKarma = useUserStore((s) => s.addKarma)
+  const userStoreRemoveKarma = useUserStore((s) => s.removeKarma)
 
   const addEvent = (event: Omit<KarmaEvent, 'id'>) => {
     const id = Math.random().toString(36).substring(2, 9)
@@ -164,10 +169,18 @@ export function useKarmaPopups() {
 
   const addXP = (amount: number, reason: string) => {
     addEvent({ amount, reason, type: 'xp' })
+    // Persist to user store so Lobby XP progress bar updates
+    userStoreAddXP(amount)
   }
 
   const addKarma = (amount: number, reason: string) => {
     addEvent({ amount, reason, type: 'karma' })
+    // Persist to user store so Lobby karma display updates
+    if (amount >= 0) {
+      userStoreAddKarma(amount)
+    } else {
+      userStoreRemoveKarma(Math.abs(amount))
+    }
   }
 
   const addAchievement = (name: string) => {

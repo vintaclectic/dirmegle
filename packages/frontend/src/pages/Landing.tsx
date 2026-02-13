@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
@@ -17,28 +17,53 @@ import {
 import { Button } from '@/components/ui/Button'
 import { Logo, LogoIcon } from '@/components/ui/Logo'
 import { ContactModal } from '@/components/ContactModal'
-import { SparkleEffect, ParticleField, GlowOrb } from '@/components/effects'
+
+// Lazy load heavy effects - defer until after initial paint
+const LazyEffects = ({ children }: { children: React.ReactNode }) => {
+  const [show, setShow] = useState(false)
+  useEffect(() => {
+    // Use requestIdleCallback for non-critical effects, fallback to setTimeout
+    const id = 'requestIdleCallback' in window
+      ? (window as any).requestIdleCallback(() => setShow(true), { timeout: 200 })
+      : setTimeout(() => setShow(true), 50)
+    return () => {
+      if ('requestIdleCallback' in window) {
+        (window as any).cancelIdleCallback(id)
+      } else {
+        clearTimeout(id)
+      }
+    }
+  }, [])
+  return show ? <>{children}</> : null
+}
 
 export function Landing() {
   const navigate = useNavigate()
   const [showContactModal, setShowContactModal] = useState(false)
+  const [effectsLoaded, setEffectsLoaded] = useState(false)
+  const [Effects, setEffects] = useState<{
+    SparkleEffect: any
+    ParticleField: any
+    GlowOrb: any
+  } | null>(null)
+
+  // Dynamically import effects after mount
+  useEffect(() => {
+    import('@/components/effects').then((mod) => {
+      setEffects({
+        SparkleEffect: mod.SparkleEffect,
+        ParticleField: mod.ParticleField,
+        GlowOrb: mod.GlowOrb,
+      })
+      setEffectsLoaded(true)
+    })
+  }, [])
 
   return (
     <div className="min-h-screen bg-dark-950 overflow-hidden">
-      {/* Animated background with luxury feel */}
+      {/* Animated background with luxury feel - deferred for faster initial paint */}
       <div className="fixed inset-0 pointer-events-none">
-        {/* Gradient orbs with gold */}
-        <GlowOrb color="gold" size="xl" position={{ x: '10%', y: '20%' }} />
-        <GlowOrb color="primary" size="lg" position={{ x: '80%', y: '60%' }} />
-        <GlowOrb color="mixed" size="xl" position={{ x: '50%', y: '80%' }} />
-
-        {/* Sparkle effect layer */}
-        <SparkleEffect count={25} colors={['gold', 'primary', 'white']} />
-
-        {/* Rising particles */}
-        <ParticleField density="low" variant="luxury" />
-
-        {/* Grid pattern with gold tint */}
+        {/* Grid pattern with gold tint - lightweight, renders immediately */}
         <div
           className="absolute inset-0 opacity-[0.03]"
           style={{
@@ -47,6 +72,22 @@ export function Landing() {
             backgroundSize: '60px 60px',
           }}
         />
+
+        {/* Heavy effects - loaded after initial paint */}
+        {effectsLoaded && Effects && (
+          <LazyEffects>
+            {/* Gradient orbs with gold */}
+            <Effects.GlowOrb color="gold" size="xl" position={{ x: '10%', y: '20%' }} />
+            <Effects.GlowOrb color="primary" size="lg" position={{ x: '80%', y: '60%' }} />
+            <Effects.GlowOrb color="mixed" size="xl" position={{ x: '50%', y: '80%' }} />
+
+            {/* Sparkle effect layer */}
+            <Effects.SparkleEffect count={25} colors={['gold', 'primary', 'white']} />
+
+            {/* Rising particles */}
+            <Effects.ParticleField density="low" variant="luxury" />
+          </LazyEffects>
+        )}
       </div>
 
       {/* Navigation */}
@@ -333,8 +374,10 @@ export function Landing() {
             <div className="absolute inset-0 bg-glass-gold" />
             <div className="absolute inset-0 border border-gold-500/30 rounded-3xl" />
 
-            {/* Sparkle overlay */}
-            <SparkleEffect count={15} colors={['gold', 'white']} className="opacity-50" />
+            {/* Sparkle overlay - deferred */}
+            {effectsLoaded && Effects && (
+              <Effects.SparkleEffect count={15} colors={['gold', 'white']} className="opacity-50" />
+            )}
 
             <div className="relative z-10">
               <h2 className="text-4xl lg:text-5xl font-display font-bold text-white mb-4">
@@ -373,7 +416,10 @@ export function Landing() {
             <button onClick={() => navigate('/privacy')} className="hover:text-gold-300 transition-colors">Privacy</button>
             <button onClick={() => navigate('/terms')} className="hover:text-gold-300 transition-colors">Terms</button>
             <button onClick={() => navigate('/guidelines')} className="hover:text-gold-300 transition-colors">Guidelines</button>
-            <button onClick={() => setShowContactModal(true)} className="hover:text-gold-300 transition-colors">Contact</button>
+            <button onClick={() => {
+              window.scrollTo({ top: 0, behavior: 'smooth' })
+              setShowContactModal(true)
+            }} className="hover:text-gold-300 transition-colors">Contact</button>
           </div>
         </div>
       </footer>

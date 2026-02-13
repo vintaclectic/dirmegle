@@ -23,9 +23,12 @@ import {
   Dice1,
   HelpCircle,
   CheckCircle2,
+  LogIn,
 } from 'lucide-react'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
+import { useAuthStore } from '@/stores/authStore'
+import { useAuthModal } from '@/components/auth'
 import { cn } from '@/lib/utils'
 
 interface TutorialStep {
@@ -462,6 +465,8 @@ const tutorialSteps: TutorialStep[] = [
 
 export function Tutorial() {
   const navigate = useNavigate()
+  const { isAuthenticated } = useAuthStore()
+  const { openLogin } = useAuthModal()
   const [activeStep, setActiveStep] = useState(0)
 
   const currentStep = tutorialSteps[activeStep]
@@ -489,12 +494,25 @@ export function Tutorial() {
 
           <h1 className="text-lg font-semibold text-white">Tutorial</h1>
 
-          <Button
-            size="sm"
-            onClick={() => navigate('/lobby')}
-          >
-            Start Matching
-          </Button>
+          <div className="flex items-center gap-3">
+            {!isAuthenticated && (
+              <motion.button
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={openLogin}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-gold-300 hover:text-gold-200 hover:bg-gold-500/10 transition-colors"
+              >
+                <LogIn size={15} />
+                <span>Sign In</span>
+              </motion.button>
+            )}
+            <Button
+              size="sm"
+              onClick={() => navigate('/lobby')}
+            >
+              Start Matching
+            </Button>
+          </div>
         </div>
       </header>
 

@@ -239,14 +239,14 @@ function SingleToast({ notification, onDismiss, index }: NotificationToastProps)
                   animate={{ opacity: 1 }}
                   transition={{ delay: 0.3 }}
                 >
-                  {notification.metadata.amount && (
+                  {typeof notification.metadata.amount === 'number' && (
                     <span className={cn('text-sm font-bold', config.accent)}>
-                      {(notification.metadata.amount as number) > 0 ? '+' : ''}
+                      {notification.metadata.amount > 0 ? '+' : ''}
                       {notification.metadata.amount}
                     </span>
                   )}
-                  {notification.metadata.badge && (
-                    <span className="text-lg">{notification.metadata.badge as string}</span>
+                  {typeof notification.metadata.badge === 'string' && (
+                    <span className="text-lg">{notification.metadata.badge}</span>
                   )}
                 </motion.div>
               )}

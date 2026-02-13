@@ -22,16 +22,19 @@ The frontend is a React 18 single-page application built with TypeScript, Vite, 
 ```
 packages/frontend/src/
 ├── components/
-│   ├── ui/           # Base UI components
-│   ├── lobby/        # Lobby page components
-│   ├── match/        # Match page components
-│   ├── notifications/ # Notification components
+│   ├── ui/           # Base UI components (Button, Card, Avatar, Badge, etc.)
+│   ├── auth/         # Auth flow components
+│   ├── lobby/        # Lobby page components (MatchmakingStatus, OnlineUsersCounter)
+│   ├── match/        # Match page components (ChatPanel, GameOverlay, MatchControls,
+│   │                 #   KarmaPopup, PrivacyShieldIndicator, ReportModal, DraggablePanel)
+│   ├── notifications/ # Notification components (NotificationToast, NotificationDropdown)
 │   ├── effects/      # Animation effects
 │   └── legal/        # Legal modals
 ├── pages/            # Route pages
-├── stores/           # Zustand stores
-├── hooks/            # Custom hooks
-├── lib/              # Utilities
+├── stores/           # Zustand stores (auth, user, match, notification, socket, privacy, theme)
+├── hooks/            # Custom hooks (useMatchmaking, useWebRTC, useChatEncryption,
+│                     #   useKarmaRedemption, useGames, useSocket)
+├── lib/              # Utilities (utils, crypto, chatCrypto, blindSignature)
 └── styles/           # CSS/Tailwind
 ```
 
@@ -83,6 +86,26 @@ interface NotificationState {
 }
 ```
 
+### Privacy Store (DTS||PES Phase 5)
+```typescript
+interface PrivacyState {
+  relayOnlyMode: boolean;       // Force TURN relay for IP anonymity
+  blockWebRTCIPLeak: boolean;   // Filter host/srflx ICE candidates
+  encryptSignaling: boolean;    // E2EE for WebRTC signaling
+  encryptChat: boolean;         // E2EE for text chat
+  anonymousMode: boolean;       // Anonymous handle
+  privacyLevel: 'standard' | 'enhanced' | 'maximum'; // Computed
+}
+```
+
+### Theme Store
+```typescript
+interface ThemeState {
+  theme: 'dark' | 'midnight' | 'amoled';
+  setTheme: (theme: string) => void;
+}
+```
+
 ## Components
 
 ### UI Components
@@ -93,6 +116,19 @@ interface NotificationState {
 - `Input` - Form input fields
 - `Modal` - Modal dialog
 - `Logo` - Brand logo variants
+- `DraggablePanel` - Draggable/resizable panel wrapper
+
+### Match Components
+- `ChatPanel` - Chat with E2EE indicators (shield banner, per-message lock icon)
+- `GameOverlay` - Draggable mini-game modal
+- `MatchControls` - Call controls (mute, camera, screen share, skip, end)
+- `KarmaPopup` - XP gain animation overlay
+- `PrivacyShieldIndicator` - Shield icon showing privacy level (green/yellow/gray)
+- `ReportModal` - User reporting dialog
+
+### Settings Components
+- `AppearanceModal` - Theme and display settings
+- `PrivacySettingsModal` - DTS||PES privacy controls (relay mode, encryption, anonymous mode)
 
 ### Notification Components
 - `NotificationDropdown` - Bell icon dropdown
@@ -119,8 +155,40 @@ const {
   remoteStreams,
   connectionState,
   startCall,
-  endCall
-} = useWebRTC();
+  endCall,
+  sendMessage,        // Send data channel message
+  startScreenShare,   // Start screen sharing
+  stopScreenShare,    // Stop screen sharing
+} = useWebRTC({
+  onDataMessage: (msg) => {},  // External handler for data channel messages
+});
+```
+
+Includes DTS||PES Phase 5 integration:
+- `buildRTCConfig(relayOnly)` - Dynamic RTCConfiguration with optional relay-only mode
+- `shouldSendCandidate(candidate)` - ICE candidate filtering (blocks host/srflx when enabled)
+- Reads `relayOnlyMode` and `blockWebRTCIPLeak` from `usePrivacyStore`
+
+### useChatEncryption (DTS||PES Phase 3)
+```typescript
+const {
+  e2eeActive,           // Whether E2EE is established
+  keyExchangePending,   // Key exchange in progress
+  initiateKeyExchange,  // Start DH key exchange via data channel
+  encryptMessage,       // Encrypt plaintext -> { encrypted, nonce, counter, content }
+  decryptMessage,       // Decrypt ciphertext -> plaintext
+  destroySession,       // Wipe crypto state
+} = useChatEncryption();
+```
+
+### useKarmaRedemption (DTS||PES Phase 4)
+```typescript
+const {
+  redeemAllTokens,    // Redeem all stored blind karma tokens
+  getAvailableKarma,  // Get total available karma from stored tokens
+  isRedeeming,        // Loading state
+  error,              // Error message
+} = useKarmaRedemption();
 ```
 
 ### useSocket

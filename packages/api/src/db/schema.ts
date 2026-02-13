@@ -18,6 +18,8 @@ export const SCHEMA = {
       karma_xp INTEGER NOT NULL DEFAULT 0,
       tier TEXT NOT NULL DEFAULT 'newbie',
       avatar_url TEXT,
+      bio TEXT DEFAULT '',
+      social_links TEXT NOT NULL DEFAULT '{}',
       interests TEXT NOT NULL DEFAULT '[]',
       vibe_tags TEXT NOT NULL DEFAULT '[]',
       moderation_score INTEGER NOT NULL DEFAULT 100,
@@ -107,6 +109,20 @@ export const SCHEMA = {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     )
   `,
+
+  /**
+   * Shadowbans table - Temporary user restrictions
+   */
+  shadowbans: `
+    CREATE TABLE IF NOT EXISTS shadowbans (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `,
 } as const;
 
 /**
@@ -147,6 +163,10 @@ export const INDEXES = [
   'CREATE INDEX IF NOT EXISTS idx_notifications_user_id ON notifications(user_id)',
   'CREATE INDEX IF NOT EXISTS idx_notifications_read ON notifications(user_id, read)',
   'CREATE INDEX IF NOT EXISTS idx_notifications_created_at ON notifications(created_at DESC)',
+
+  // Shadowbans indexes
+  'CREATE INDEX IF NOT EXISTS idx_shadowbans_user_id ON shadowbans(user_id)',
+  'CREATE INDEX IF NOT EXISTS idx_shadowbans_expires_at ON shadowbans(expires_at)',
 ] as const;
 
 /**
@@ -162,6 +182,8 @@ export interface DbUser {
   karma_xp: number;
   tier: string;
   avatar_url: string | null;
+  bio: string; // User biography
+  social_links: string; // JSON object with social media links
   interests: string; // JSON array
   vibe_tags: string; // JSON array
   moderation_score: number;
@@ -217,5 +239,13 @@ export interface DbNotification {
   message: string;
   metadata: string | null;
   read: number;
+  created_at: string;
+}
+
+export interface DbShadowban {
+  id: string;
+  user_id: string;
+  reason: string;
+  expires_at: string;
   created_at: string;
 }

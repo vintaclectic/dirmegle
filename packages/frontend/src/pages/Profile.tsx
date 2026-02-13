@@ -11,12 +11,15 @@ import {
   Award,
   Gamepad2,
   MessageCircle,
-  Moon,
+  Palette,
   HelpCircle,
   BookOpen,
   Shield,
+  ShieldCheck,
   FileText,
+  LogIn,
   LogOut,
+  UserPlus,
 } from 'lucide-react'
 import { Card, CardHeader, CardContent } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -25,32 +28,43 @@ import { Badge, TierBadge } from '@/components/ui/Badge'
 import { ProgressBar, XPProgressBar } from '@/components/ui/ProgressBar'
 import { useAuthStore } from '@/stores/authStore'
 import { useUserStore } from '@/stores/userStore'
+import { useAuthModal } from '@/components/auth'
 import { cn } from '@/lib/utils'
 import { SparkleEffect, GlowOrb } from '@/components/effects'
+import { AppearanceModal } from '@/components/AppearanceModal'
+import { PrivacySettingsModal } from '@/components/PrivacySettingsModal'
 
 export function Profile() {
   const navigate = useNavigate()
-  const { user, logout } = useAuthStore()
+  const { user, isAuthenticated, logout } = useAuthStore()
   const { karma, level, xp, xpToNextLevel, tier, stats, achievements } = useUserStore()
+  const { openLogin, openRegister } = useAuthModal()
   const [showSettingsMenu, setShowSettingsMenu] = useState(false)
+  const [showAppearanceModal, setShowAppearanceModal] = useState(false)
+  const [showPrivacyModal, setShowPrivacyModal] = useState(false)
   const [menuPosition, setMenuPosition] = useState({ top: 0, right: 0 })
   const settingsMenuRef = useRef<HTMLDivElement>(null)
   const settingsButtonRef = useRef<HTMLButtonElement>(null)
 
-  // Close menu when clicking outside
+  // Close menu when clicking/touching outside
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
+    function handleClickOutside(event: MouseEvent | TouchEvent) {
+      const target = event.target as Node
       if (
         settingsMenuRef.current &&
-        !settingsMenuRef.current.contains(event.target as Node) &&
+        !settingsMenuRef.current.contains(target) &&
         settingsButtonRef.current &&
-        !settingsButtonRef.current.contains(event.target as Node)
+        !settingsButtonRef.current.contains(target)
       ) {
         setShowSettingsMenu(false)
       }
     }
     document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
+    document.addEventListener('touchstart', handleClickOutside)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('touchstart', handleClickOutside)
+    }
   }, [])
 
   // Calculate dropdown position
@@ -101,6 +115,10 @@ export function Profile() {
                 size="sm"
                 leftIcon={<Settings size={18} />}
                 onClick={handleSettingsClick}
+                onTouchEnd={(e) => {
+                  e.preventDefault()
+                  handleSettingsClick()
+                }}
                 className="text-dark-400 hover:text-gold-300"
               >
                 Settings
@@ -137,11 +155,24 @@ export function Profile() {
           >
             <div className="p-2">
               <button
-                onClick={() => setShowSettingsMenu(false)}
+                onClick={() => {
+                  setShowSettingsMenu(false)
+                  setShowAppearanceModal(true)
+                }}
                 className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
               >
-                <Moon size={18} />
+                <Palette size={18} />
                 <span>Appearance</span>
+              </button>
+              <button
+                onClick={() => {
+                  setShowSettingsMenu(false)
+                  setShowPrivacyModal(true)
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+              >
+                <ShieldCheck size={18} />
+                <span>Privacy & Security</span>
               </button>
               <button
                 onClick={() => {
@@ -187,13 +218,38 @@ export function Profile() {
               </button>
             </div>
             <div className="border-t border-gold-500/10 p-2">
-              <button
-                onClick={handleLogout}
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors"
-              >
-                <LogOut size={18} />
-                <span>Log out</span>
-              </button>
+              {isAuthenticated ? (
+                <button
+                  onClick={handleLogout}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors"
+                >
+                  <LogOut size={18} />
+                  <span>Log out</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    onClick={() => {
+                      setShowSettingsMenu(false)
+                      openLogin()
+                    }}
+                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-gold-400 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+                  >
+                    <LogIn size={18} />
+                    <span>Sign In</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setShowSettingsMenu(false)
+                      openRegister()
+                    }}
+                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-gold-400 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+                  >
+                    <UserPlus size={18} />
+                    <span>Create Account</span>
+                  </button>
+                </>
+              )}
             </div>
           </motion.div>
         )}
@@ -473,17 +529,49 @@ export function Profile() {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.4 }}
-          className="mt-8 flex justify-center"
+          className="mt-8 flex justify-center gap-3"
         >
-          <Button
-            variant="ghost"
-            onClick={handleLogout}
-            className="text-dark-400 hover:text-rose-400"
-          >
-            Sign Out
-          </Button>
+          {isAuthenticated ? (
+            <Button
+              variant="ghost"
+              onClick={handleLogout}
+              className="text-dark-400 hover:text-rose-400"
+            >
+              Sign Out
+            </Button>
+          ) : (
+            <>
+              <Button
+                variant="ghost"
+                onClick={openLogin}
+                leftIcon={<LogIn size={18} />}
+                className="text-gold-400 hover:text-gold-300"
+              >
+                Sign In
+              </Button>
+              <Button
+                onClick={openRegister}
+                leftIcon={<UserPlus size={18} />}
+                className="bg-gradient-to-r from-gold-500 to-gold-400 text-dark-950 font-semibold"
+              >
+                Create Account
+              </Button>
+            </>
+          )}
         </motion.div>
       </main>
+
+      {/* Appearance Modal */}
+      <AppearanceModal
+        isOpen={showAppearanceModal}
+        onClose={() => setShowAppearanceModal(false)}
+      />
+
+      {/* Privacy Settings Modal */}
+      <PrivacySettingsModal
+        isOpen={showPrivacyModal}
+        onClose={() => setShowPrivacyModal(false)}
+      />
     </div>
   )
 }

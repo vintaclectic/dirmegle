@@ -1,19 +1,32 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, lazy, Suspense } from 'react'
 import { Routes, Route, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Landing } from '@/pages/Landing'
-import { Auth } from '@/pages/Auth'
-import { AuthCallback } from '@/pages/AuthCallback'
-import { Lobby } from '@/pages/Lobby'
-import { Match } from '@/pages/Match'
-import { Profile } from '@/pages/Profile'
-import { EditProfile } from '@/pages/EditProfile'
-import { Tutorial } from '@/pages/Tutorial'
-import { Terms } from '@/pages/Terms'
-import { Privacy } from '@/pages/Privacy'
-import { Guidelines } from '@/pages/Guidelines'
 import { AgeVerificationModal } from '@/components/legal/AgeVerificationModal'
 import { NotificationToastContainer } from '@/components/notifications'
+import { AuthModal, GlobalAuthBanner, useAuthModal } from '@/components/auth'
+import { useThemeStore } from '@/stores/themeStore'
+
+// Lazy load all pages except Landing for faster initial load
+const Auth = lazy(() => import('@/pages/Auth').then(m => ({ default: m.Auth })))
+const AuthCallback = lazy(() => import('@/pages/AuthCallback').then(m => ({ default: m.AuthCallback })))
+const Lobby = lazy(() => import('@/pages/Lobby').then(m => ({ default: m.Lobby })))
+const Match = lazy(() => import('@/pages/Match').then(m => ({ default: m.Match })))
+const Profile = lazy(() => import('@/pages/Profile').then(m => ({ default: m.Profile })))
+const EditProfile = lazy(() => import('@/pages/EditProfile').then(m => ({ default: m.EditProfile })))
+const Tutorial = lazy(() => import('@/pages/Tutorial').then(m => ({ default: m.Tutorial })))
+const Terms = lazy(() => import('@/pages/Terms').then(m => ({ default: m.Terms })))
+const Privacy = lazy(() => import('@/pages/Privacy').then(m => ({ default: m.Privacy })))
+const Guidelines = lazy(() => import('@/pages/Guidelines').then(m => ({ default: m.Guidelines })))
+
+// Simple loading fallback
+function PageLoader() {
+  return (
+    <div className="min-h-screen bg-dark-950 flex items-center justify-center">
+      <div className="w-8 h-8 border-2 border-gold-500 border-t-transparent rounded-full animate-spin" />
+    </div>
+  )
+}
 
 // Page transition variants
 const pageVariants = {
@@ -55,6 +68,7 @@ function AnimatedPage({ children }: { children: React.ReactNode }) {
 function App() {
   const location = useLocation()
   const [isAgeVerified, setIsAgeVerified] = useState<boolean | null>(null)
+  const { applyColors } = useThemeStore()
 
   // Check age verification on mount
   useEffect(() => {
@@ -62,14 +76,33 @@ function App() {
     setIsAgeVerified(verified)
   }, [])
 
+  // Apply saved theme colors on mount
+  useEffect(() => {
+    applyColors()
+  }, [applyColors])
+
   // Show age verification modal for non-legal pages
   const isLegalPage = ['/terms', '/privacy', '/guidelines'].includes(location.pathname)
   const showAgeModal = !isAgeVerified && !isLegalPage && isAgeVerified !== null
+
+  // Pages that handle their own auth UI (Landing has its own nav with Sign In, Auth is the auth page itself)
+  const pagesWithOwnAuth = ['/', '/auth', '/auth/callback']
+  const showGlobalAuthBanner = !pagesWithOwnAuth.includes(location.pathname)
+
+  // Global auth modal state
+  const { isOpen: isAuthModalOpen, mode: authModalMode, close: closeAuthModal } = useAuthModal()
 
   return (
     <>
       {/* Global Toast Notifications */}
       <NotificationToastContainer />
+
+      {/* Global Auth Modal - accessible from any page */}
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={closeAuthModal}
+        initialMode={authModalMode}
+      />
 
       {showAgeModal && (
         <AgeVerificationModal
@@ -79,108 +112,114 @@ function App() {
           }}
         />
       )}
-      <AnimatePresence mode="wait">
-        <Routes location={location} key={location.pathname}>
-        <Route
-          path="/"
-          element={
-            <AnimatedPage>
-              <Landing />
-            </AnimatedPage>
-          }
-        />
-        <Route
-          path="/auth"
-          element={
-            <AnimatedPage>
-              <Auth />
-            </AnimatedPage>
-          }
-        />
-        <Route
-          path="/auth/callback"
-          element={
-            <AnimatedPage>
-              <AuthCallback />
-            </AnimatedPage>
-          }
-        />
-        <Route
-          path="/lobby"
-          element={
-            <AnimatedPage>
-              <Lobby />
-            </AnimatedPage>
-          }
-        />
-        <Route
-          path="/match"
-          element={
-            <AnimatedPage>
-              <Match />
-            </AnimatedPage>
-          }
-        />
-        <Route
-          path="/profile"
-          element={
-            <AnimatedPage>
-              <Profile />
-            </AnimatedPage>
-          }
-        />
-        <Route
-          path="/profile/edit"
-          element={
-            <AnimatedPage>
-              <EditProfile />
-            </AnimatedPage>
-          }
-        />
-        <Route
-          path="/tutorial"
-          element={
-            <AnimatedPage>
-              <Tutorial />
-            </AnimatedPage>
-          }
-        />
-        {/* Legal pages */}
-        <Route
-          path="/terms"
-          element={
-            <AnimatedPage>
-              <Terms />
-            </AnimatedPage>
-          }
-        />
-        <Route
-          path="/privacy"
-          element={
-            <AnimatedPage>
-              <Privacy />
-            </AnimatedPage>
-          }
-        />
-        <Route
-          path="/guidelines"
-          element={
-            <AnimatedPage>
-              <Guidelines />
-            </AnimatedPage>
-          }
-        />
-        {/* 404 fallback */}
-        <Route
-          path="*"
-          element={
-            <AnimatedPage>
-              <NotFound />
-            </AnimatedPage>
-          }
-        />
-      </Routes>
-      </AnimatePresence>
+
+      {/* Global auth banner for unauthenticated users on non-landing pages */}
+      {showGlobalAuthBanner && <GlobalAuthBanner />}
+
+      <Suspense fallback={<PageLoader />}>
+        <AnimatePresence mode="wait">
+          <Routes location={location} key={location.pathname}>
+            <Route
+              path="/"
+              element={
+                <AnimatedPage>
+                  <Landing />
+                </AnimatedPage>
+              }
+            />
+            <Route
+              path="/auth"
+              element={
+                <AnimatedPage>
+                  <Auth />
+                </AnimatedPage>
+              }
+            />
+            <Route
+              path="/auth/callback"
+              element={
+                <AnimatedPage>
+                  <AuthCallback />
+                </AnimatedPage>
+              }
+            />
+            <Route
+              path="/lobby"
+              element={
+                <AnimatedPage>
+                  <Lobby />
+                </AnimatedPage>
+              }
+            />
+            <Route
+              path="/match"
+              element={
+                <AnimatedPage>
+                  <Match />
+                </AnimatedPage>
+              }
+            />
+            <Route
+              path="/profile"
+              element={
+                <AnimatedPage>
+                  <Profile />
+                </AnimatedPage>
+              }
+            />
+            <Route
+              path="/profile/edit"
+              element={
+                <AnimatedPage>
+                  <EditProfile />
+                </AnimatedPage>
+              }
+            />
+            <Route
+              path="/tutorial"
+              element={
+                <AnimatedPage>
+                  <Tutorial />
+                </AnimatedPage>
+              }
+            />
+            {/* Legal pages */}
+            <Route
+              path="/terms"
+              element={
+                <AnimatedPage>
+                  <Terms />
+                </AnimatedPage>
+              }
+            />
+            <Route
+              path="/privacy"
+              element={
+                <AnimatedPage>
+                  <Privacy />
+                </AnimatedPage>
+              }
+            />
+            <Route
+              path="/guidelines"
+              element={
+                <AnimatedPage>
+                  <Guidelines />
+                </AnimatedPage>
+              }
+            />
+            {/* 404 fallback */}
+            <Route
+              path="*"
+              element={
+                <AnimatedPage>
+                  <NotFound />
+                </AnimatedPage>
+              }
+            />
+          </Routes>
+        </AnimatePresence>
+      </Suspense>
     </>
   )
 }

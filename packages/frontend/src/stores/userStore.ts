@@ -81,7 +81,8 @@ const XP_PER_LEVEL = [
 ]
 
 const TIER_THRESHOLDS: Record<TierType, number> = {
-  bronze: 0,
+  newbie: 0,
+  bronze: 100,
   silver: 500,
   gold: 2000,
   platinum: 5000,
@@ -91,13 +92,13 @@ const TIER_THRESHOLDS: Record<TierType, number> = {
 }
 
 function calculateTier(karma: number): TierType {
-  const tiers: TierType[] = ['legend', 'master', 'diamond', 'platinum', 'gold', 'silver', 'bronze']
+  const tiers: TierType[] = ['legend', 'master', 'diamond', 'platinum', 'gold', 'silver', 'bronze', 'newbie']
   for (const tier of tiers) {
     if (karma >= TIER_THRESHOLDS[tier]) {
       return tier
     }
   }
-  return 'bronze'
+  return 'newbie'
 }
 
 function getXPForLevel(level: number): number {
@@ -115,7 +116,7 @@ export const useUserStore = create<UserState>()(
       level: 1,
       xp: 0,
       xpToNextLevel: 100,
-      tier: 'bronze',
+      tier: 'newbie',
 
       stats: {
         totalMatches: 0,

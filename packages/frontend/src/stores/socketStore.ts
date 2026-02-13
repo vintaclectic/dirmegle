@@ -12,6 +12,7 @@ interface SocketState {
   // Actions
   connect: (token?: string) => void
   disconnect: () => void
+  reconnect: () => void
   emit: <T = unknown>(event: string, data?: T) => void
   on: <T = unknown>(event: string, callback: (data: T) => void) => void
   off: (event: string, callback?: (...args: unknown[]) => void) => void
@@ -94,6 +95,27 @@ export const useSocketStore = create<SocketState>((set, get) => ({
       socket.disconnect()
       set({ socket: null, status: 'disconnected', error: null })
     }
+  },
+
+  reconnect: () => {
+    const { socket } = get()
+
+    // Get the auth token from the current socket if available
+    const auth = socket?.auth as { token?: string } | undefined
+    const token = auth?.token
+
+    // Force disconnect
+    if (socket) {
+      socket.removeAllListeners()
+      socket.disconnect()
+    }
+
+    set({ socket: null, status: 'disconnected', error: null, reconnectAttempts: 0 })
+
+    // Reconnect after a brief delay
+    setTimeout(() => {
+      get().connect(token)
+    }, 100)
   },
 
   emit: (event, data) => {

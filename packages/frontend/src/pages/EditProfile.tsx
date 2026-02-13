@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -20,6 +20,7 @@ import { Avatar } from '@/components/ui/Avatar'
 import { TierBadge } from '@/components/ui/Badge'
 import { useAuthStore } from '@/stores/authStore'
 import { useUserStore } from '@/stores/userStore'
+import { useAuthModal } from '@/components/auth'
 import { cn } from '@/lib/utils'
 
 interface SocialLink {
@@ -41,12 +42,21 @@ const SOCIAL_PLATFORMS: SocialLink[] = [
 
 export function EditProfile() {
   const navigate = useNavigate()
-  const { user, setUser } = useAuthStore()
+  const { user, isAuthenticated, setUser } = useAuthStore()
   const { tier } = useUserStore()
+  const { openLogin } = useAuthModal()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
+  // Redirect unauthenticated users - prompt to sign in
+  useEffect(() => {
+    if (!isAuthenticated) {
+      openLogin()
+      navigate('/lobby')
+    }
+  }, [isAuthenticated, openLogin, navigate])
+
   const [avatarPreview, setAvatarPreview] = useState<string | null>(user?.avatarUrl || null)
-  const [avatarFile, setAvatarFile] = useState<File | null>(null)
+  const [_avatarFile, setAvatarFile] = useState<File | null>(null)
   const [username, setUsername] = useState(user?.username || '')
   const [bio, setBio] = useState('')
   const [socialLinks, setSocialLinks] = useState<Record<string, string>>({})
@@ -124,7 +134,7 @@ export function EditProfile() {
         throw new Error('Not authenticated. Please log in again.')
       }
 
-      // Build update payload - only include fields the API accepts
+      // Build update payload
       const updatePayload: Record<string, unknown> = {}
 
       // If avatar was uploaded, convert to data URL for now
@@ -133,8 +143,24 @@ export function EditProfile() {
         updatePayload.avatarUrl = avatarPreview
       }
 
-      // Note: username and bio updates would need backend schema updates
-      // For now, we only update what the API supports
+      // Add username if changed
+      if (username && username !== user?.username) {
+        updatePayload.username = username
+      }
+
+      // Add bio
+      if (bio) {
+        updatePayload.bio = bio
+      }
+
+      // Add social links - filter out empty values
+      const filteredSocialLinks = Object.fromEntries(
+        Object.entries(socialLinks).filter(([, v]) => v && v.trim() !== '')
+      )
+      if (Object.keys(filteredSocialLinks).length > 0) {
+        updatePayload.socialLinks = filteredSocialLinks
+      }
+
       if (Object.keys(updatePayload).length === 0) {
         // No changes to save
         navigate('/profile')
@@ -161,6 +187,7 @@ export function EditProfile() {
         if (user) {
           setUser({
             ...user,
+            username: data.data.username || user.username,
             avatarUrl: data.data.avatarUrl || user.avatarUrl,
           })
         }

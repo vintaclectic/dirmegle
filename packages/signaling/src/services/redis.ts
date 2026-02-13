@@ -11,11 +11,27 @@ export const redis = new Redis({
   password: REDIS_PASSWORD,
   maxRetriesPerRequest: 3,
   retryStrategy(times: number) {
-    const delay = Math.min(times * 50, 2000);
+    if (times > 10) {
+      console.error('[Redis] Max retry attempts reached, giving up');
+      return null; // Stop retrying after 10 attempts
+    }
+    const delay = Math.min(times * 100, 3000);
+    console.log(`[Redis] Retry attempt ${times}, waiting ${delay}ms`);
     return delay;
+  },
+  reconnectOnError(err) {
+    const targetErrors = ['READONLY', 'ECONNRESET', 'EPIPE'];
+    if (targetErrors.some(e => err.message.includes(e))) {
+      console.log('[Redis] Reconnecting due to error:', err.message);
+      return true;
+    }
+    return false;
   },
   enableReadyCheck: true,
   lazyConnect: false,
+  enableOfflineQueue: true,
+  connectTimeout: 10000,
+  keepAlive: 30000,
 });
 
 // Pub client for publishing messages
@@ -25,9 +41,22 @@ export const redisPub = new Redis({
   password: REDIS_PASSWORD,
   maxRetriesPerRequest: 3,
   retryStrategy(times: number) {
-    const delay = Math.min(times * 50, 2000);
+    if (times > 10) {
+      return null;
+    }
+    const delay = Math.min(times * 100, 3000);
     return delay;
   },
+  reconnectOnError(err) {
+    const targetErrors = ['READONLY', 'ECONNRESET', 'EPIPE'];
+    if (targetErrors.some(e => err.message.includes(e))) {
+      return true;
+    }
+    return false;
+  },
+  enableOfflineQueue: true,
+  connectTimeout: 10000,
+  keepAlive: 30000,
 });
 
 // Sub client for subscribing to messages
@@ -37,9 +66,22 @@ export const redisSub = new Redis({
   password: REDIS_PASSWORD,
   maxRetriesPerRequest: 3,
   retryStrategy(times: number) {
-    const delay = Math.min(times * 50, 2000);
+    if (times > 10) {
+      return null;
+    }
+    const delay = Math.min(times * 100, 3000);
     return delay;
   },
+  reconnectOnError(err) {
+    const targetErrors = ['READONLY', 'ECONNRESET', 'EPIPE'];
+    if (targetErrors.some(e => err.message.includes(e))) {
+      return true;
+    }
+    return false;
+  },
+  enableOfflineQueue: true,
+  connectTimeout: 10000,
+  keepAlive: 30000,
 });
 
 // Redis key prefixes
@@ -187,3 +229,11 @@ redisSub.on('error', (err) => console.error('Redis sub error:', err));
 redis.on('connect', () => console.log('Redis connected'));
 redisPub.on('connect', () => console.log('Redis pub connected'));
 redisSub.on('connect', () => console.log('Redis sub connected'));
+
+redis.on('close', () => console.warn('[Redis] Connection closed'));
+redisPub.on('close', () => console.warn('[Redis Pub] Connection closed'));
+redisSub.on('close', () => console.warn('[Redis Sub] Connection closed'));
+
+redis.on('reconnecting', (delay) => console.log(`[Redis] Reconnecting in ${delay}ms...`));
+redisPub.on('reconnecting', (delay) => console.log(`[Redis Pub] Reconnecting in ${delay}ms...`));
+redisSub.on('reconnecting', (delay) => console.log(`[Redis Sub] Reconnecting in ${delay}ms...`));

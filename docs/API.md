@@ -149,6 +149,87 @@ DELETE /api/notifications/clear
 Authorization: Bearer <token>
 ```
 
+### Blind Karma (DTS||PES Phase 4)
+
+#### Get Server Public Key
+```http
+GET /api/karma/blind/public-key
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "publicKey": "hex-encoded-key"
+}
+```
+
+#### Issue Blind-Signed Token
+```http
+POST /api/karma/blind/issue
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "blindedToken": "hex-encoded-blinded-token",
+  "amount": 10
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "blindedSignature": "hex-encoded-signature"
+}
+```
+
+Rate limited to 10 issuances per hour per session.
+
+#### Redeem Token
+```http
+POST /api/karma/blind/redeem
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "token": "hex-encoded-token",
+  "signature": "hex-encoded-signature",
+  "amount": 10
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "credited": 10
+}
+```
+
+Server verifies signature and checks for double-spend before crediting XP.
+
+#### Get Blind Karma Balance
+```http
+GET /api/karma/blind/balance
+Authorization: Bearer <token>
+```
+
+### Contact
+
+#### Send Contact Message
+```http
+POST /api/contact
+Content-Type: application/json
+
+{
+  "name": "string",
+  "email": "string",
+  "subject": "string",
+  "message": "string"
+}
+```
+
 ## Response Format
 
 ### Success Response

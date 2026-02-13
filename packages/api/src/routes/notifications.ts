@@ -3,10 +3,11 @@
  * Handles notification CRUD operations
  */
 
-import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { v4 as uuid } from 'uuid';
-import { getDb } from '../db/index.js';
+import { getDatabase } from '../db/index.js';
+import { verifyJWT, type JWTPayload } from '../middleware/auth.js';
 
 // Schema validation
 const getNotificationsSchema = z.object({
@@ -16,12 +17,7 @@ const getNotificationsSchema = z.object({
   type: z.string().optional(),
 });
 
-// Type definitions
-interface JwtPayload {
-  userId: string;
-  email: string;
-  username: string;
-}
+// Type definitions - JWTPayload imported from middleware
 
 interface DbNotification {
   id: string;
@@ -42,7 +38,7 @@ export function createNotification(
   message: string,
   metadata?: Record<string, unknown>
 ): string {
-  const db = getDb();
+  const db = getDatabase();
   const id = uuid();
 
   db.prepare(`
@@ -57,11 +53,11 @@ export default async function notificationRoutes(fastify: FastifyInstance) {
   // GET /api/notifications - List notifications with pagination
   fastify.get(
     '/api/notifications',
-    { preHandler: [fastify.verifyJWT] },
+    { preHandler: [verifyJWT] },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const user = request.user as JwtPayload;
+      const user = request.user as JWTPayload;
       const query = getNotificationsSchema.parse(request.query);
-      const db = getDb();
+      const db = getDatabase();
 
       let whereClause = 'WHERE user_id = ?';
       const params: (string | number)[] = [user.userId];
@@ -115,10 +111,10 @@ export default async function notificationRoutes(fastify: FastifyInstance) {
   // GET /api/notifications/unread-count - Get unread count
   fastify.get(
     '/api/notifications/unread-count',
-    { preHandler: [fastify.verifyJWT] },
+    { preHandler: [verifyJWT] },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const user = request.user as JwtPayload;
-      const db = getDb();
+      const user = request.user as JWTPayload;
+      const db = getDatabase();
 
       const result = db.prepare(`
         SELECT COUNT(*) as count FROM notifications
@@ -133,13 +129,13 @@ export default async function notificationRoutes(fastify: FastifyInstance) {
   );
 
   // PATCH /api/notifications/:id/read - Mark single notification as read
-  fastify.patch(
+  fastify.patch<{ Params: { id: string } }>(
     '/api/notifications/:id/read',
-    { preHandler: [fastify.verifyJWT] },
-    async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
-      const user = request.user as JwtPayload;
+    { preHandler: [verifyJWT] },
+    async (request, reply) => {
+      const user = request.user as JWTPayload;
       const { id } = request.params;
-      const db = getDb();
+      const db = getDatabase();
 
       const result = db.prepare(`
         UPDATE notifications SET read = 1
@@ -160,10 +156,10 @@ export default async function notificationRoutes(fastify: FastifyInstance) {
   // PATCH /api/notifications/read-all - Mark all as read
   fastify.patch(
     '/api/notifications/read-all',
-    { preHandler: [fastify.verifyJWT] },
+    { preHandler: [verifyJWT] },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const user = request.user as JwtPayload;
-      const db = getDb();
+      const user = request.user as JWTPayload;
+      const db = getDatabase();
 
       const result = db.prepare(`
         UPDATE notifications SET read = 1
@@ -178,13 +174,13 @@ export default async function notificationRoutes(fastify: FastifyInstance) {
   );
 
   // DELETE /api/notifications/:id - Delete single notification
-  fastify.delete(
+  fastify.delete<{ Params: { id: string } }>(
     '/api/notifications/:id',
-    { preHandler: [fastify.verifyJWT] },
-    async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
-      const user = request.user as JwtPayload;
+    { preHandler: [verifyJWT] },
+    async (request, reply) => {
+      const user = request.user as JWTPayload;
       const { id } = request.params;
-      const db = getDb();
+      const db = getDatabase();
 
       const result = db.prepare(`
         DELETE FROM notifications WHERE id = ? AND user_id = ?
@@ -204,10 +200,10 @@ export default async function notificationRoutes(fastify: FastifyInstance) {
   // DELETE /api/notifications/clear - Clear all notifications
   fastify.delete(
     '/api/notifications/clear',
-    { preHandler: [fastify.verifyJWT] },
+    { preHandler: [verifyJWT] },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const user = request.user as JwtPayload;
-      const db = getDb();
+      const user = request.user as JWTPayload;
+      const db = getDatabase();
 
       const result = db.prepare(`
         DELETE FROM notifications WHERE user_id = ?

@@ -40,6 +40,7 @@ const onlineDotSizes = {
 }
 
 const tierGradients: Record<TierType, string> = {
+  newbie: 'from-dark-500 via-dark-400 to-dark-500',
   bronze: 'from-amber-700 via-amber-500 to-amber-700',
   silver: 'from-gray-400 via-gray-200 to-gray-400',
   gold: 'from-yellow-600 via-yellow-400 to-yellow-600',

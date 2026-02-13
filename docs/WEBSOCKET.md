@@ -37,7 +37,8 @@ const socket = io('http://localhost:4501', {
 
 | Event | Payload | Description |
 |-------|---------|-------------|
-| `chat:message` | `{ content }` | Send chat message |
+| `chat:message` | `{ content }` | Send plaintext chat message |
+| `chat:message` | `{ content, encrypted, nonce, counter }` | Send E2EE chat message (Phase 3) |
 | `chat:typing` | `{ isTyping }` | Typing indicator |
 
 #### Games
@@ -77,8 +78,19 @@ const socket = io('http://localhost:4501', {
 
 | Event | Payload | Description |
 |-------|---------|-------------|
-| `chat:message` | `{ from, content, timestamp }` | Receive chat message |
+| `chat:message` | `{ from, content, timestamp }` | Receive plaintext chat message |
+| `chat:message` | `{ from, content, encrypted, nonce, counter, timestamp }` | Receive E2EE chat message |
 | `chat:typing` | `{ userId, isTyping }` | Typing indicator |
+
+### E2EE Data Channel Messages (Phase 3)
+
+These messages are sent peer-to-peer via WebRTC DataChannel, not through the signaling server:
+
+| Message Type | Payload | Description |
+|-------------|---------|-------------|
+| `e2ee:pubkey` | `{ type, publicKey }` | Exchange Curve25519 public keys for ECDH |
+| `chat:encrypted` | `{ type, content, nonce, counter }` | Encrypted chat message via data channel |
+| `chat` | `{ type, content }` | Plaintext chat message via data channel |
 
 #### Notifications
 

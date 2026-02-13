@@ -1,0 +1,21 @@
+# Development override - Just Redis and dependencies
+version: '3.8'
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: dirmegle-redis-dev
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes
+    restart: unless-stopped
+
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: dirmegle-redis-ui-dev
+    environment:
+      - REDIS_HOSTS=local:redis:6379
+    ports:
+      - "8081:8081"
+    depends_on:
+      - redis

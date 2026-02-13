@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ArrowRight, Settings, AlertCircle, LogIn, LogOut, User, Moon, HelpCircle, BookOpen, Shield, FileText, Sparkles } from 'lucide-react'
+import { ArrowRight, Settings, AlertCircle, LogIn, LogOut, User, UserPlus, Palette, HelpCircle, BookOpen, Shield, ShieldCheck, FileText, Sparkles, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Logo } from '@/components/ui/Logo'
 import { Card } from '@/components/ui/Card'
@@ -12,7 +12,11 @@ import { ModeSelector } from '@/components/lobby/ModeSelector'
 import { InterestTags } from '@/components/lobby/InterestTags'
 import { VibeSelector } from '@/components/lobby/VibeSelector'
 import { MatchmakingStatus } from '@/components/lobby/MatchmakingStatus'
+import { OnlineUsersCounter } from '@/components/lobby/OnlineUsersCounter'
 import { NotificationDropdown } from '@/components/notifications/NotificationDropdown'
+import { AppearanceModal } from '@/components/AppearanceModal'
+import { PrivacySettingsModal } from '@/components/PrivacySettingsModal'
+import { useAuthModal } from '@/components/auth'
 import { useMatchStore } from '@/stores/matchStore'
 import { useUserStore } from '@/stores/userStore'
 import { useAuthStore } from '@/stores/authStore'
@@ -23,11 +27,22 @@ export function Lobby() {
   const navigate = useNavigate()
   const { user, isAuthenticated, logout } = useAuthStore()
   const { karma, level, xp, xpToNextLevel, tier } = useUserStore()
-  const { mode, setMode, selectedInterests, setSelectedInterests, selectedVibe, setSelectedVibe } = useMatchStore()
-  const { isQueuing, queueStatus, error, joinQueue, leaveQueue } = useMatchmaking()
+  const { mode, setMode, selectedInterests, setSelectedInterests, selectedVibe, setSelectedVibe, status, matchId } = useMatchStore()
+  const { isQueuing, queueStatus, error, joinQueue, leaveQueue, forceReset } = useMatchmaking()
+  const { openLogin, openRegister } = useAuthModal()
 
   const [showSettingsMenu, setShowSettingsMenu] = useState(false)
+  const [showAppearanceModal, setShowAppearanceModal] = useState(false)
+  const [showPrivacyModal, setShowPrivacyModal] = useState(false)
   const settingsMenuRef = useRef<HTMLDivElement>(null)
+
+  // Navigate to match page when match is found
+  useEffect(() => {
+    if (status === 'connected' && matchId) {
+      console.log('[Lobby] Match connected, navigating to /match')
+      navigate('/match')
+    }
+  }, [status, matchId, navigate])
 
   // Close menu when clicking outside
   useEffect(() => {
@@ -54,12 +69,18 @@ export function Lobby() {
   }
 
   const handleStartMatching = () => {
-    // Check if user is authenticated
+    console.log('[Lobby] Start Matching clicked')
+    console.log('[Lobby] isAuthenticated:', isAuthenticated)
+    console.log('[Lobby] isQueuing:', isQueuing)
+
+    // Check if user is authenticated - open modal instead of navigating away
     if (!isAuthenticated) {
-      navigate('/auth')
+      console.log('[Lobby] Not authenticated, opening auth modal')
+      openLogin()
       return
     }
 
+    console.log('[Lobby] Calling joinQueue with mode:', mode)
     joinQueue({
       mode,
       interests: selectedInterests,
@@ -96,8 +117,11 @@ export function Lobby() {
       {/* Header with gold accents */}
       <header className="relative z-30 border-b border-gold-500/10 bg-dark-950/80 backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
-          {/* Logo */}
-          <Logo size="md" variant="gold" />
+          {/* Logo and Online Counter */}
+          <div className="flex items-center gap-4">
+            <Logo size="md" variant="gold" />
+            <OnlineUsersCounter variant="compact" className="hidden md:flex" />
+          </div>
 
           {/* User info */}
           <div className="flex items-center gap-4">
@@ -137,11 +161,24 @@ export function Lobby() {
                         <span>Profile</span>
                       </button>
                       <button
-                        onClick={() => setShowSettingsMenu(false)}
+                        onClick={() => {
+                          setShowSettingsMenu(false)
+                          setShowAppearanceModal(true)
+                        }}
                         className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
                       >
-                        <Moon size={18} />
+                        <Palette size={18} />
                         <span>Appearance</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          setShowSettingsMenu(false)
+                          setShowPrivacyModal(true)
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-dark-200 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+                      >
+                        <ShieldCheck size={18} />
+                        <span>Privacy & Security</span>
                       </button>
                       <button
                         onClick={() => {
@@ -188,37 +225,84 @@ export function Lobby() {
                     </div>
                     <div className="border-t border-gold-500/10 p-2">
                       <button
-                        onClick={handleLogout}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors"
+                        onClick={() => {
+                          forceReset()
+                          setShowSettingsMenu(false)
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-amber-400 hover:text-amber-300 hover:bg-amber-500/10 transition-colors"
                       >
-                        <LogOut size={18} />
-                        <span>Log out</span>
+                        <RefreshCw size={18} />
+                        <span>Reset Connection</span>
                       </button>
+                      {isAuthenticated ? (
+                        <button
+                          onClick={handleLogout}
+                          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors"
+                        >
+                          <LogOut size={18} />
+                          <span>Log out</span>
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            onClick={() => {
+                              setShowSettingsMenu(false)
+                              openLogin()
+                            }}
+                            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-gold-400 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+                          >
+                            <LogIn size={18} />
+                            <span>Sign In</span>
+                          </button>
+                          <button
+                            onClick={() => {
+                              setShowSettingsMenu(false)
+                              openRegister()
+                            }}
+                            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-gold-400 hover:text-gold-300 hover:bg-gold-500/10 transition-colors"
+                          >
+                            <UserPlus size={18} />
+                            <span>Create Account</span>
+                          </button>
+                        </>
+                      )}
                     </div>
                   </motion.div>
                 )}
               </AnimatePresence>
             </div>
 
-            {/* Profile with gold border */}
-            <motion.button
-              whileHover={{ scale: 1.02 }}
-              onClick={() => navigate('/profile')}
-              className="flex items-center gap-3 p-2 pr-4 rounded-xl bg-dark-800/80 border border-gold-500/20 hover:border-gold-500/40 hover:bg-dark-700/80 transition-all shadow-inner-glow-gold"
-            >
-              <Avatar
-                src={user?.avatarUrl}
-                name={user?.username || 'User'}
-                size="sm"
-                tier={tier}
-              />
-              <div className="text-left hidden sm:block">
-                <div className="text-sm font-medium bg-gradient-to-r from-gold-300 to-gold-500 bg-clip-text text-transparent">
-                  {user?.username || 'Guest'}
+            {/* Profile / Sign In button */}
+            {isAuthenticated ? (
+              <motion.button
+                whileHover={{ scale: 1.02 }}
+                onClick={() => navigate('/profile')}
+                className="flex items-center gap-3 p-2 pr-4 rounded-xl bg-dark-800/80 border border-gold-500/20 hover:border-gold-500/40 hover:bg-dark-700/80 transition-all shadow-inner-glow-gold"
+              >
+                <Avatar
+                  src={user?.avatarUrl}
+                  name={user?.username || 'User'}
+                  size="sm"
+                  tier={tier}
+                />
+                <div className="text-left hidden sm:block">
+                  <div className="text-sm font-medium bg-gradient-to-r from-gold-300 to-gold-500 bg-clip-text text-transparent">
+                    {user?.username || 'Guest'}
+                  </div>
+                  <div className="text-xs text-dark-400">Level {level}</div>
                 </div>
-                <div className="text-xs text-dark-400">Level {level}</div>
-              </div>
-            </motion.button>
+              </motion.button>
+            ) : (
+              <motion.button
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={openLogin}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-gold-500 to-gold-400 text-dark-950 font-semibold text-sm hover:from-gold-400 hover:to-gold-300 transition-all shadow-glow-gold"
+              >
+                <LogIn size={16} />
+                <span className="hidden sm:inline">Sign In</span>
+              </motion.button>
+            )}
           </div>
         </div>
       </header>
@@ -314,23 +398,28 @@ export function Lobby() {
             className="lg:col-span-2 space-y-8"
           >
             {/* Header with premium badge */}
-            <div>
-              <div className="flex items-center gap-3 mb-2">
-                <h1 className="text-3xl font-display font-bold text-white">Ready to Connect?</h1>
-                <motion.div
-                  animate={{ scale: [1, 1.1, 1] }}
-                  transition={{ duration: 2, repeat: Infinity }}
-                  className="px-3 py-1 rounded-full bg-gradient-to-r from-gold-500/20 to-gold-400/10 border border-gold-500/30"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-gold-400" />
-                    <span className="text-xs font-medium text-gold-300">Live</span>
-                  </div>
-                </motion.div>
+            <div className="space-y-4">
+              <div>
+                <div className="flex items-center gap-3 mb-2">
+                  <h1 className="text-3xl font-display font-bold text-white">Ready to Connect?</h1>
+                  <motion.div
+                    animate={{ scale: [1, 1.1, 1] }}
+                    transition={{ duration: 2, repeat: Infinity }}
+                    className="px-3 py-1 rounded-full bg-gradient-to-r from-gold-500/20 to-gold-400/10 border border-gold-500/30"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-gold-400" />
+                      <span className="text-xs font-medium text-gold-300">Live</span>
+                    </div>
+                  </motion.div>
+                </div>
+                <p className="text-dark-400">
+                  Choose your mode, select your interests, and find your perfect match
+                </p>
               </div>
-              <p className="text-dark-400">
-                Choose your mode, select your interests, and find your perfect match
-              </p>
+
+              {/* Online users counter - prominent position */}
+              <OnlineUsersCounter variant="expanded" />
             </div>
 
             {/* Mode selector with gold styling */}
@@ -409,6 +498,18 @@ export function Lobby() {
         isQueuing={isQueuing}
         queueStatus={queueStatus}
         onCancel={leaveQueue}
+      />
+
+      {/* Appearance Modal */}
+      <AppearanceModal
+        isOpen={showAppearanceModal}
+        onClose={() => setShowAppearanceModal(false)}
+      />
+
+      {/* Privacy Settings Modal */}
+      <PrivacySettingsModal
+        isOpen={showPrivacyModal}
+        onClose={() => setShowPrivacyModal(false)}
       />
     </div>
   )

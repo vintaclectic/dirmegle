@@ -1,10 +1,14 @@
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { ArrowLeft, Shield, Heart, AlertTriangle, Ban, MessageCircle, Users } from 'lucide-react'
+import { ArrowLeft, Shield, Heart, AlertTriangle, Ban, MessageCircle, Users, LogIn } from 'lucide-react'
 import { Logo } from '@/components/ui/Logo'
+import { useAuthStore } from '@/stores/authStore'
+import { useAuthModal } from '@/components/auth'
 
 export function Guidelines() {
   const navigate = useNavigate()
+  const { isAuthenticated } = useAuthStore()
+  const { openLogin } = useAuthModal()
   const lastUpdated = 'January 4, 2025'
 
   const rules = [
@@ -60,7 +64,20 @@ export function Guidelines() {
             <ArrowLeft size={20} />
             <span>Back</span>
           </motion.button>
-          <Logo size="sm" />
+          <div className="flex items-center gap-4">
+            {!isAuthenticated && (
+              <motion.button
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={openLogin}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-gold-300 hover:text-gold-200 hover:bg-gold-500/10 transition-colors"
+              >
+                <LogIn size={15} />
+                <span>Sign In</span>
+              </motion.button>
+            )}
+            <Logo size="sm" />
+          </div>
         </div>
       </header>
 

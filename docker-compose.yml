@@ -1,0 +1,123 @@
+version: '3.8'
+
+services:
+  # Redis - Matchmaking & Queue Management
+  redis:
+    image: redis:7-alpine
+    container_name: dirmegle-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  # PostgreSQL - Production Database (optional upgrade from SQLite)
+  # postgres:
+  #   image: postgres:15-alpine
+  #   container_name: dirmegle-postgres
+  #   environment:
+  #     POSTGRES_DB: dirmegle
+  #     POSTGRES_USER: dirmegle
+  #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+  #   ports:
+  #     - "5432:5432"
+  #   volumes:
+  #     - postgres-data:/var/lib/postgresql/data
+  #   restart: unless-stopped
+
+  # API Service
+  api:
+    build:
+      context: ./packages/api
+      dockerfile: Dockerfile
+    container_name: dirmegle-api
+    ports:
+      - "4500:4500"
+    environment:
+      - NODE_ENV=production
+      - PORT=4500
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - JWT_SECRET=${JWT_SECRET}
+      - GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID}
+      - GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET}
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./packages/api/data:/app/data
+    restart: unless-stopped
+
+  # Signaling Service (WebRTC + Socket.io)
+  signaling:
+    build:
+      context: ./packages/signaling
+      dockerfile: Dockerfile
+    container_name: dirmegle-signaling
+    ports:
+      - "4501:4501"
+    environment:
+      - NODE_ENV=production
+      - PORT=4501
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Background Workers
+  workers:
+    build:
+      context: ./packages/workers
+      dockerfile: Dockerfile
+    container_name: dirmegle-workers
+    environment:
+      - NODE_ENV=production
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Frontend (Nginx serving static files)
+  frontend:
+    build:
+      context: ./packages/frontend
+      dockerfile: Dockerfile
+    container_name: dirmegle-frontend
+    ports:
+      - "4502:80"
+    restart: unless-stopped
+
+  # Redis Commander (Web UI for Redis - Development only)
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: dirmegle-redis-ui
+    environment:
+      - REDIS_HOSTS=local:redis:6379
+    ports:
+      - "8081:8081"
+    depends_on:
+      - redis
+    profiles:
+      - dev
+
+volumes:
+  redis-data:
+    driver: local
+  postgres-data:
+    driver: local
+
+networks:
+  default:
+    name: dirmegle-network

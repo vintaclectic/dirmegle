@@ -6,6 +6,7 @@ export type MatchStatus = 'idle' | 'queuing' | 'matching' | 'connected' | 'ended
 
 export interface Participant {
   id: string
+  odificuserId?: string
   peerId: string
   username: string
   avatarUrl?: string
@@ -23,6 +24,10 @@ export interface ChatMessage {
   content: string
   timestamp: number
   type: 'text' | 'system' | 'reaction'
+  /** Whether this message was end-to-end encrypted */
+  encrypted?: boolean
+  /** If decryption failed, the raw error message */
+  decryptionError?: string
 }
 
 export interface MatchState {

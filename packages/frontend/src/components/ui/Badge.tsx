@@ -1,9 +1,9 @@
 import { motion } from 'framer-motion'
-import { cn, tierColors } from '@/lib/utils'
+import { cn, tierColors, type TierType } from '@/lib/utils'
 import type { ReactNode } from 'react'
 
 export type BadgeVariant = 'default' | 'primary' | 'accent' | 'success' | 'warning' | 'danger'
-export type TierType = 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond' | 'master' | 'legend'
+export type { TierType } // Re-export for backwards compatibility
 
 export interface BadgeProps {
   children: ReactNode
@@ -65,6 +65,7 @@ export interface TierBadgeProps {
 }
 
 const tierLabels: Record<TierType, string> = {
+  newbie: 'Newbie',
   bronze: 'Bronze',
   silver: 'Silver',
   gold: 'Gold',
@@ -75,6 +76,7 @@ const tierLabels: Record<TierType, string> = {
 }
 
 const tierIcons: Record<TierType, string> = {
+  newbie: '🌱',
   bronze: '🥉',
   silver: '🥈',
   gold: '🥇',

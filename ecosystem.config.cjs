@@ -14,7 +14,9 @@ module.exports = {
         NODE_ENV: 'development',
         PORT: 4500
       },
-      watch: false,
+      watch: ['dist'],
+      watch_delay: 1000,
+      ignore_watch: ['node_modules', 'logs', '*.log'],
       max_memory_restart: '500M',
       error_file: '../../logs/api-error.log',
       out_file: '../../logs/api-out.log',
@@ -35,7 +37,9 @@ module.exports = {
         NODE_ENV: 'development',
         PORT: 4501
       },
-      watch: false,
+      watch: ['dist'],
+      watch_delay: 1000,
+      ignore_watch: ['node_modules', 'logs', '*.log'],
       max_memory_restart: '300M',
       error_file: '../../logs/signaling-error.log',
       out_file: '../../logs/signaling-out.log',
@@ -54,7 +58,9 @@ module.exports = {
       env_development: {
         NODE_ENV: 'development'
       },
-      watch: false,
+      watch: ['dist'],
+      watch_delay: 1000,
+      ignore_watch: ['node_modules', 'logs', '*.log'],
       max_memory_restart: '400M',
       error_file: '../../logs/workers-error.log',
       out_file: '../../logs/workers-out.log',
@@ -71,7 +77,9 @@ module.exports = {
       env: {
         NODE_ENV: 'production'
       },
-      watch: false,
+      watch: ['dist'],
+      watch_delay: 1000,
+      ignore_watch: ['node_modules', 'logs', '*.log'],
       max_memory_restart: '200M',
       error_file: '../../logs/frontend-error.log',
       out_file: '../../logs/frontend-out.log',

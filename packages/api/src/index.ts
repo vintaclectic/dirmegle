@@ -16,6 +16,8 @@ import oauthRoutes from './routes/oauth.js';
 import userRoutes from './routes/users.js';
 import karmaRoutes from './routes/karma.js';
 import notificationRoutes from './routes/notifications.js';
+import contactRoutes from './routes/contact.js';
+import karmaBlindRoutes from './routes/karma-blind.js';
 
 // Environment configuration
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : CONFIG.API_PORT;
@@ -55,6 +57,8 @@ async function buildServer() {
       FRONTEND_URL,
       'http://localhost:4502',
       'http://127.0.0.1:4502',
+      'http://localhost:5173',
+      'http://127.0.0.1:5173',
     ],
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -204,6 +208,8 @@ async function buildServer() {
   await fastify.register(userRoutes);
   await fastify.register(karmaRoutes);
   await fastify.register(notificationRoutes);
+  await fastify.register(contactRoutes);
+  await fastify.register(karmaBlindRoutes);
 
   return fastify;
 }

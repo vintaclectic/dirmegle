@@ -21,14 +21,17 @@ export interface MatchControlsProps {
   isMuted: boolean
   isVideoOff: boolean
   isChatOpen: boolean
+  isScreenSharing?: boolean
   onToggleMute: () => void
   onToggleVideo: () => void
   onToggleChat: () => void
   onSkip: () => void
   onEnd: () => void
   onLike?: () => void
-  onDislike?: () => void
+  onReport?: () => void
   onStartGame?: () => void
+  onShareScreen?: () => void
+  onOpenSettings?: () => void
   className?: string
 }
 
@@ -36,14 +39,17 @@ export function MatchControls({
   isMuted,
   isVideoOff,
   isChatOpen,
+  isScreenSharing,
   onToggleMute,
   onToggleVideo,
   onToggleChat,
   onSkip,
   onEnd,
   onLike,
-  onDislike,
+  onReport,
   onStartGame,
+  onShareScreen,
+  onOpenSettings,
   className,
 }: MatchControlsProps) {
   const [showMore, setShowMore] = useState(false)
@@ -175,13 +181,16 @@ export function MatchControls({
             <MenuItem icon={<Heart size={16} />} onClick={onLike} className="sm:hidden">
               Like
             </MenuItem>
-            <MenuItem icon={<ThumbsDown size={16} />} onClick={onDislike}>
-              Report
+            <MenuItem icon={<ThumbsDown size={16} />} onClick={onReport}>
+              Report User
             </MenuItem>
-            <MenuItem icon={<Share2 size={16} />}>
-              Share Screen
+            <MenuItem
+              icon={<Share2 size={16} />}
+              onClick={onShareScreen}
+            >
+              {isScreenSharing ? 'Stop Sharing' : 'Share Screen'}
             </MenuItem>
-            <MenuItem icon={<Settings size={16} />}>
+            <MenuItem icon={<Settings size={16} />} onClick={onOpenSettings}>
               Settings
             </MenuItem>
           </motion.div>

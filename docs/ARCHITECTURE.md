@@ -35,6 +35,23 @@ Dirmegle is a next-generation social discovery platform that connects users thro
           +------------------+
 ```
 
+### Security Layer (DTS||PES)
+
+```
+         +-------------------------------------------------------+
+         |                    DTS||PES                            |
+         |                                                       |
+         |  Phase 2: E2EE Signaling (Curve25519 + XSalsa20)     |
+         |  Phase 3: E2EE Chat (Double Ratchet + forward secrecy)|
+         |  Phase 4: Blind Signature Karma (unlinkable tokens)   |
+         |  Phase 5: TURN Relay + ICE Filtering (IP anonymity)   |
+         +-------------------------------------------------------+
+                          |                    |
+                  Frontend (client-side)   API (server-side)
+                  crypto.ts, chatCrypto.ts  karma-blind.ts
+                  privacyStore.ts           blind_karma_tokens table
+```
+
 ## Package Structure
 
 | Package | Description | Port |
@@ -44,6 +61,9 @@ Dirmegle is a next-generation social discovery platform that connects users thro
 | `/packages/frontend` | React SPA | 4502 |
 | `/packages/workers` | Background Jobs (BullMQ) | - |
 | `/packages/shared` | Shared Types & Utils | - |
+| `/packages/mobile` | Capacitor Mobile App (Android/iOS) | 5174 (dev) |
+| `/packages/desktop` | Electron Desktop App | - |
+| `/packages/extension` | Browser Extension | - |
 
 ## Tech Stack
 
@@ -61,7 +81,13 @@ Dirmegle is a next-generation social discovery platform that connects users thro
 - Vite - Build tool
 - Tailwind CSS - Styling
 - Framer Motion - Animations
-- Zustand - State management
+- Zustand - State management (with persist middleware)
+- libsodium-wrappers - NaCl cryptography for E2EE
+
+### Mobile
+- Capacitor 6.2.0 - Native bridge wrapping the frontend
+- Android Studio - Android builds
+- Shared codebase with `@` alias pointing to frontend/src
 
 ## Data Flow
 
@@ -75,17 +101,79 @@ Frontend -> API (/api/auth/login) -> SQLite -> JWT Token -> Session Created
 Frontend -> Signaling (matchmaking:join) -> Redis Queue -> Match Created
 ```
 
-### WebRTC Connection Flow
+### WebRTC Connection Flow (with E2EE)
 ```
-User A <-> Signaling Server <-> User B
-  |                                |
-  +========= P2P Video ============+
+User A                     Signaling Server                     User B
+  |                              |                                |
+  |-- matchmaking:join --------->|                                |
+  |                              |<-------- matchmaking:join -----|
+  |<-- matchmaking:found --------|-------> matchmaking:found ---->|
+  |                              |                                |
+  |== E2EE Key Exchange (Phase 2) ================================|
+  |-- publicKey (via signaling)->|-------> publicKey ------------>|
+  |<-------- publicKey ----------|<------ publicKey --------------|
+  |                              |                                |
+  |== Encrypted Signaling ========================================|
+  |-- encrypted(offer) -------->|-------> encrypted(offer) ----->|
+  |<-------- encrypted(answer) -|<------ encrypted(answer) ------|
+  |                              |                                |
+  |================== P2P Video (WebRTC) =========================|
+  |                                                               |
+  |== E2EE Chat (Phase 3, via DataChannel) =======================|
+  |-- e2ee:pubkey (DH exchange)----(DataChannel)---> e2ee:pubkey |
+  |-- chat:encrypted -----------(DataChannel)---> decrypt ------->|
 ```
 
-## Security Architecture
+### Blind Karma Flow (Phase 4)
+```
+Client                         API Server                    SQLite
+  |                              |                              |
+  |-- generate token + blind --->|                              |
+  |-- POST /blind/issue -------->|-- sign(blinded_token) ------>|
+  |<-- blinded_signature --------|                              |
+  |-- unblind signature          |                              |
+  |                              |                              |
+  | (later, unlinkable)          |                              |
+  |-- POST /blind/redeem ------->|-- verify signature --------->|
+  |                              |-- check double-spend ------->|
+  |                              |-- credit karma XP ---------->|
+  |<-- success ------------------|                              |
+```
 
+## Security Architecture (DTS||PES)
+
+### Phase 1 - Privacy Utilities
+- Fingerprint resistance and metadata stripping
+- Shared E2EE types (`EncryptedPayload`, `KeyExchangeMessage`)
+
+### Phase 2 - E2EE Signaling
+- Curve25519 ECDH key exchange
+- XSalsa20-Poly1305 authenticated encryption
+- 24-byte random nonce per message
+
+### Phase 3 - E2EE Chat
+- Simplified Double Ratchet protocol
+- Per-message key derivation with `crypto_kdf_derive_from_key`
+- Forward secrecy via `sodium.memzero()` after each message
+- Out-of-order message support (max 256 skipped keys)
+
+### Phase 4 - Blind Signature Karma
+- XOR blinding with Web Crypto API (SHA-256)
+- HMAC-SHA256 server signing
+- Double-spend prevention via `blind_karma_tokens` SQLite table
+- Rate-limited issuance (10/hour/session)
+
+### Phase 5 - TURN Relay & Privacy Controls
+- Configurable `iceTransportPolicy: 'relay'` for IP anonymization
+- ICE candidate filtering (block host/srflx, allow relay only)
+- Privacy settings persisted via Zustand + localStorage
+- Three privacy levels: Standard, Enhanced, Maximum
+
+### Legacy Security
 1. **JWT Tokens** - 7-day expiry, HS256 algorithm
 2. **Session Storage** - Database-backed sessions
 3. **Rate Limiting** - Per-user or per-IP limits
 4. **CORS** - Restricted to frontend origin
 5. **Password Hashing** - SHA-256 + salt with timing-safe comparison
+
+See [SECURITY.md](SECURITY.md) for full DTS||PES documentation.

@@ -1,5 +1,11 @@
 import { randomUUID } from 'crypto';
-import type { MatchmakingRequest, UserProfile } from '@dirmegle/shared';
+import type { MatchmakingRequest, UserProfile, GameType } from '@dirmegle/shared';
+import {
+  initializeGame,
+  processGameAction as processSharedGameAction,
+  isGameComplete,
+  getGameResult,
+} from '@dirmegle/shared';
 import type {
   SignalingSocket,
   SignalingServer,
@@ -33,6 +39,9 @@ import {
 } from '../services/rooms.js';
 import { getSocketByUserId } from './handlers.js';
 
+// Map of active game contexts for proper game logic
+const gameContexts = new Map<string, ReturnType<typeof initializeGame>>();
+
 // Register all socket event handlers
 export function registerSocketEvents(
   io: SignalingServer,
@@ -45,10 +54,16 @@ export function registerSocketEvents(
 
   // Join matchmaking queue
   socket.on('matchmaking:join', async (request: MatchmakingRequest) => {
+    console.log(`[DEBUG] matchmaking:join from ${user.username} (${user.userId})`);
+    console.log(`[DEBUG] socket.data.currentMatchId: ${socket.data.currentMatchId}`);
+
     try {
       // Check if already in queue
       const existingQueue = await isUserInQueue(user.userId);
+      console.log(`[DEBUG] isUserInQueue result: ${existingQueue}`);
+
       if (existingQueue) {
+        console.log(`[DEBUG] BLOCKING: User ${user.username} already in queue ${existingQueue}`);
         socket.emit('matchmaking:error', {
           code: 'ALREADY_IN_QUEUE',
           message: 'You are already in a matchmaking queue',
@@ -56,13 +71,24 @@ export function registerSocketEvents(
         return;
       }
 
-      // Check if in active match
+      // Check if in active match - verify the room actually exists
       if (socket.data.currentMatchId) {
-        socket.emit('matchmaking:error', {
-          code: 'IN_MATCH',
-          message: 'You must leave your current match first',
-        });
-        return;
+        console.log(`[DEBUG] User has currentMatchId: ${socket.data.currentMatchId}`);
+        const room = await getRoomOrLoad(socket.data.currentMatchId);
+        console.log(`[DEBUG] Room exists: ${!!room}, User in room: ${room?.participants.has(user.userId)}`);
+
+        if (!room || !room.participants.has(user.userId)) {
+          // Stale match state - clear it
+          console.log(`Clearing stale match state for user ${user.username}: ${socket.data.currentMatchId}`);
+          socket.data.currentMatchId = undefined;
+        } else {
+          console.log(`[DEBUG] BLOCKING: User ${user.username} in active match ${socket.data.currentMatchId}`);
+          socket.emit('matchmaking:error', {
+            code: 'IN_MATCH',
+            message: 'You must leave your current match first',
+          });
+          return;
+        }
       }
 
       // Create queue entry
@@ -261,17 +287,17 @@ export function registerSocketEvents(
   });
 
   // ==========================================
-  // WebRTC SIGNALING EVENTS (FAST PATH)
+  // WebRTC SIGNALING EVENTS (ULTRA-FAST PATH)
+  // These events are designed for minimal latency - no async, no DB
   // ==========================================
 
-  // Relay WebRTC offer - MINIMAL LATENCY
+  // Legacy RTC events for backwards compatibility
   socket.on('rtc:offer', (data) => {
     const matchId = socket.data.currentMatchId;
     if (!matchId) return;
 
     const targetSocket = getSocketByUserId(data.odificuserToUserId);
     if (targetSocket) {
-      // Direct emit for minimal latency
       targetSocket.emit('rtc:offer', {
         fromUserId: user.userId,
         offer: data.offer,
@@ -279,14 +305,12 @@ export function registerSocketEvents(
     }
   });
 
-  // Relay WebRTC answer - MINIMAL LATENCY
   socket.on('rtc:answer', (data) => {
     const matchId = socket.data.currentMatchId;
     if (!matchId) return;
 
     const targetSocket = getSocketByUserId(data.odificuserToUserId);
     if (targetSocket) {
-      // Direct emit for minimal latency
       targetSocket.emit('rtc:answer', {
         fromUserId: user.userId,
         answer: data.answer,
@@ -294,15 +318,69 @@ export function registerSocketEvents(
     }
   });
 
-  // Relay ICE candidate - MINIMAL LATENCY
   socket.on('rtc:ice_candidate', (data) => {
     const matchId = socket.data.currentMatchId;
     if (!matchId) return;
 
     const targetSocket = getSocketByUserId(data.odificuserToUserId);
     if (targetSocket) {
-      // Direct emit for minimal latency
       targetSocket.emit('rtc:ice_candidate', {
+        fromUserId: user.userId,
+        candidate: data.candidate,
+      });
+    }
+  });
+
+  // NEW: Modern WebRTC signaling events with better naming
+  // webrtc:offer - Relay SDP offer to target user
+  socket.on('webrtc:offer', (data: { targetUserId: string; sdp: RTCSessionDescriptionInit }) => {
+    const matchId = socket.data.currentMatchId;
+    if (!matchId) {
+      console.log(`[WebRTC] Offer rejected - user ${user.username} not in match`);
+      return;
+    }
+
+    const targetSocket = getSocketByUserId(data.targetUserId);
+    if (targetSocket) {
+      console.log(`[WebRTC] Relaying offer from ${user.username} to ${data.targetUserId}`);
+      targetSocket.emit('webrtc:offer', {
+        fromUserId: user.userId,
+        sdp: data.sdp,
+      });
+    } else {
+      console.log(`[WebRTC] Target socket not found for ${data.targetUserId}`);
+    }
+  });
+
+  // webrtc:answer - Relay SDP answer to target user
+  socket.on('webrtc:answer', (data: { targetUserId: string; sdp: RTCSessionDescriptionInit }) => {
+    const matchId = socket.data.currentMatchId;
+    if (!matchId) {
+      console.log(`[WebRTC] Answer rejected - user ${user.username} not in match`);
+      return;
+    }
+
+    const targetSocket = getSocketByUserId(data.targetUserId);
+    if (targetSocket) {
+      console.log(`[WebRTC] Relaying answer from ${user.username} to ${data.targetUserId}`);
+      targetSocket.emit('webrtc:answer', {
+        fromUserId: user.userId,
+        sdp: data.sdp,
+      });
+    } else {
+      console.log(`[WebRTC] Target socket not found for ${data.targetUserId}`);
+    }
+  });
+
+  // webrtc:ice-candidate - Relay ICE candidate to target user
+  socket.on('webrtc:ice-candidate', (data: { targetUserId: string; candidate: RTCIceCandidateInit }) => {
+    const matchId = socket.data.currentMatchId;
+    if (!matchId) return; // Silent fail for ICE - less critical
+
+    const targetSocket = getSocketByUserId(data.targetUserId);
+    if (targetSocket) {
+      console.log(`[WebRTC] Relaying ICE candidate from ${user.username} to ${data.targetUserId}`);
+      targetSocket.emit('webrtc:ice-candidate', {
         fromUserId: user.userId,
         candidate: data.candidate,
       });
@@ -376,28 +454,56 @@ export function registerSocketEvents(
   // CHAT EVENTS
   // ==========================================
 
-  // Chat message
+  // Chat message (supports both plaintext and E2EE encrypted messages)
   socket.on('chat:message', async (message) => {
     try {
       const matchId = socket.data.currentMatchId;
       if (!matchId) return;
 
       // Basic message validation
-      if (!message.text || message.text.length > 500) return;
+      if (!message.text) return;
 
-      broadcastToRoom(
-        io,
-        matchId,
-        'chat:message',
-        {
-          fromUserId: user.userId,
-          username: user.username,
-          text: message.text,
-          isEmoji: message.isEmoji,
-          timestamp: new Date(),
-        },
-        user.userId
-      );
+      // For encrypted messages, allow larger payloads (base64 overhead)
+      // but still enforce a reasonable limit to prevent abuse
+      const maxLength = message.encrypted ? 2000 : 500;
+      if (message.text.length > maxLength) return;
+
+      if (message.encrypted) {
+        // E2EE message -- relay the ciphertext blob as-is
+        // SECURITY: Never log encrypted message content
+        console.log(`[E2EE] Relaying encrypted chat message from ${user.username} in match ${matchId}`);
+
+        broadcastToRoom(
+          io,
+          matchId,
+          'chat:message',
+          {
+            fromUserId: user.userId,
+            username: user.username,
+            text: message.text, // ciphertext -- opaque to server
+            encrypted: true,
+            nonce: message.nonce,
+            counter: message.counter,
+            timestamp: new Date(),
+          },
+          user.userId
+        );
+      } else {
+        // Plaintext fallback for clients that don't support E2EE yet
+        broadcastToRoom(
+          io,
+          matchId,
+          'chat:message',
+          {
+            fromUserId: user.userId,
+            username: user.username,
+            text: message.text,
+            isEmoji: message.isEmoji,
+            timestamp: new Date(),
+          },
+          user.userId
+        );
+      }
     } catch (error) {
       console.error('chat:message error:', error);
     }
@@ -439,24 +545,56 @@ export function registerSocketEvents(
 
       // Only host can start games
       const participant = room.participants.get(user.userId);
-      if (!participant?.isHost) return;
+      if (!participant?.isHost) {
+        console.log(`[Game] Non-host ${user.username} tried to start game`);
+        return;
+      }
 
-      // Initialize game state based on type
-      const initialState: Record<string, unknown> = {
-        gameType,
-        round: 1,
-        maxRounds: 5,
-        players: Array.from(room.participants.keys()),
-      };
+      // Get participant IDs
+      const participants = Array.from(room.participants.keys());
 
-      await setGameState(matchId, gameType, initialState);
+      console.log(`[Game] Starting ${gameType} with participants:`, participants);
 
-      broadcastToRoom(io, matchId, 'game:started', {
-        gameType,
-        state: initialState,
-      });
+      // Use the shared game engine to initialize game with proper content
+      try {
+        const gameContext = initializeGame(gameType as GameType, participants);
+        gameContexts.set(matchId, gameContext);
 
-      console.log(`Game ${gameType} started in match ${matchId}`);
+        // Build state to send to clients (includes actual game content)
+        const initialState: Record<string, unknown> = {
+          gameType: gameContext.gameType,
+          round: gameContext.round,
+          maxRounds: gameContext.maxRounds,
+          players: gameContext.participants,
+          scores: gameContext.scores,
+          ...gameContext.state, // This includes optionA, optionB, prompt, etc.
+        };
+
+        await setGameState(matchId, gameType, initialState);
+
+        broadcastToRoom(io, matchId, 'game:started', {
+          gameType,
+          state: initialState,
+        });
+
+        console.log(`[Game] ${gameType} started in match ${matchId} with state:`, gameContext.state);
+      } catch (initError) {
+        console.error(`[Game] Failed to initialize ${gameType}:`, initError);
+        // Fallback to basic state if game type not supported
+        const fallbackState: Record<string, unknown> = {
+          gameType,
+          round: 1,
+          maxRounds: 5,
+          players: participants,
+          scores: participants.reduce((acc, p) => ({ ...acc, [p]: 0 }), {}),
+        };
+
+        await setGameState(matchId, gameType, fallbackState);
+        broadcastToRoom(io, matchId, 'game:started', {
+          gameType,
+          state: fallbackState,
+        });
+      }
     } catch (error) {
       console.error('game:start error:', error);
     }
@@ -471,18 +609,52 @@ export function registerSocketEvents(
       const room = await getRoomOrLoad(matchId);
       if (!room?.currentGame) return;
 
-      // Process action and update state
+      // Build full action with user info
       const fullAction = {
         ...action,
         odificuserId: user.userId,
         timestamp: new Date(),
       };
 
-      // Update game state based on action
-      const updatedState = processGameAction(room.currentGame.state, fullAction);
-      await setGameState(matchId, room.currentGame.type, updatedState);
+      console.log(`[Game] Action from ${user.username}:`, fullAction);
 
+      // Try to use shared game engine if we have a context
+      const gameContext = gameContexts.get(matchId);
+      let updatedState: Record<string, unknown>;
+
+      if (gameContext) {
+        // Use shared game engine for proper state transitions
+        const newContext = processSharedGameAction(gameContext, fullAction);
+        gameContexts.set(matchId, newContext);
+
+        updatedState = {
+          gameType: newContext.gameType,
+          round: newContext.round,
+          maxRounds: newContext.maxRounds,
+          players: newContext.participants,
+          scores: newContext.scores,
+          ...newContext.state,
+        };
+
+        // Check if game is complete
+        if (isGameComplete(newContext)) {
+          const result = getGameResult(newContext);
+          gameContexts.delete(matchId);
+          await clearGameState(matchId);
+
+          broadcastToRoom(io, matchId, 'game:ended', result);
+          console.log(`[Game] Game ended with result:`, result);
+          return;
+        }
+      } else {
+        // Fallback to simple state processor
+        updatedState = processGameAction(room.currentGame.state, fullAction);
+      }
+
+      await setGameState(matchId, room.currentGame.type, updatedState);
       broadcastToRoom(io, matchId, 'game:state_updated', updatedState);
+
+      console.log(`[Game] State updated:`, updatedState);
     } catch (error) {
       console.error('game:action error:', error);
     }
@@ -499,24 +671,35 @@ export function registerSocketEvents(
 
       // Only host can end games
       const participant = room.participants.get(user.userId);
-      if (!participant?.isHost) return;
+      if (!participant?.isHost) {
+        console.log(`[Game] Non-host ${user.username} tried to end game`);
+        return;
+      }
 
       const gameType = room.currentGame.type;
-      const gameState = room.currentGame.state;
+
+      // Try to get proper result from game context
+      const gameContext = gameContexts.get(matchId);
+      let result;
+
+      if (gameContext) {
+        result = getGameResult(gameContext);
+        gameContexts.delete(matchId);
+      } else {
+        // Fallback result
+        const gameState = room.currentGame.state;
+        result = {
+          gameType: gameType as any,
+          scores: (gameState['scores'] as Record<string, number>) || {},
+          xpAwarded: {},
+          duration: Date.now() - room.currentGame.startedAt.getTime(),
+        };
+      }
 
       await clearGameState(matchId);
-
-      // Calculate results
-      const result = {
-        gameType: gameType as any,
-        scores: (gameState['scores'] as Record<string, number>) || {},
-        xpAwarded: {},
-        duration: Date.now() - room.currentGame.startedAt.getTime(),
-      };
-
       broadcastToRoom(io, matchId, 'game:ended', result);
 
-      console.log(`Game ${gameType} ended in match ${matchId}`);
+      console.log(`[Game] ${gameType} ended in match ${matchId} with result:`, result);
     } catch (error) {
       console.error('game:end error:', error);
     }

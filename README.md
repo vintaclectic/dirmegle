@@ -8,16 +8,22 @@
 
 ## Overview
 
-Dirmegle is a modern, feature-rich social discovery platform that reimagines random video chat for the 2025 era. Built with cutting-edge technologies, it offers smart matchmaking, gamification, and a safe community experience.
+Dirmegle is a modern, feature-rich social discovery platform that reimagines random video chat for the 2025 era. Built with cutting-edge technologies, it offers smart matchmaking, gamification, end-to-end encryption, and a safe community experience.
 
 ## Features
 
 - **Smart Matchmaking** - Interest-based and vibe-based matching (Solo, Duo, Trio, Party modes)
 - **WebRTC Video Chat** - High-quality P2P video and audio communication
+- **End-to-End Encryption** - DTS||PES security system with Curve25519 ECDH, XSalsa20-Poly1305, and forward secrecy
+- **Privacy Controls** - TURN relay mode, ICE candidate filtering, anonymous mode
 - **Karma & XP System** - Progression tiers from Bronze to Legend with unlockable rewards
+- **Blind Signature Karma** - Anonymous, unlinkable token-based karma with double-spend prevention
 - **Mini-Games** - Trivia, Would You Rather, Truth or Dare, and more
-- **Real-time Chat** - Socket.IO powered messaging with reactions
+- **Real-time Chat** - Socket.IO powered messaging with E2EE and reactions
+- **Screen Sharing** - Share your screen during video calls
+- **Appearance Themes** - Customizable UI themes with dark mode
 - **Safety First** - 18+ verification, community guidelines, and reporting system
+- **Cross-Platform** - Web, Mobile (Capacitor), Desktop (Electron), Browser Extension
 
 ## Tech Stack
 
@@ -25,7 +31,7 @@ Dirmegle is a modern, feature-rich social discovery platform that reimagines ran
 - **Fastify** - High-performance API server
 - **Socket.IO** - Real-time bidirectional communication
 - **BullMQ** - Background job processing
-- **Redis** - Caching and pub/sub
+- **Redis** - Caching, pub/sub, matchmaking queues
 - **SQLite** - Database (better-sqlite3)
 - **PM2** - Process management
 
@@ -35,17 +41,28 @@ Dirmegle is a modern, feature-rich social discovery platform that reimagines ran
 - **Vite** - Build tool
 - **Tailwind CSS** - Styling
 - **Framer Motion** - Animations
-- **Zustand** - State management
+- **Zustand** - State management (with persist middleware)
+- **libsodium-wrappers** - NaCl cryptography (E2EE)
+
+### Security (DTS||PES)
+- **libsodium** - Curve25519 ECDH, XSalsa20-Poly1305
+- **Double Ratchet** - Forward secrecy for chat messages
+- **Blind Signatures** - Anonymous karma token issuance/redemption
+- **TURN Relay** - IP anonymization via relay-only mode
+- **ICE Filtering** - Block host/srflx candidates to prevent IP leaks
 
 ## Project Structure
 
 ```
 packages/
-├── shared/     # Shared types, utils, game engine
-├── api/        # REST API server (port 4500)
-├── signaling/  # WebRTC signaling server (port 4501)
-├── workers/    # Background job workers
-└── frontend/   # React SPA (port 4502)
+├── shared/      # Shared types, utils, game engine
+├── api/         # REST API server (port 4500)
+├── signaling/   # WebRTC signaling server (port 4501)
+├── frontend/    # React SPA (port 4502)
+├── workers/     # Background job workers
+├── mobile/      # Capacitor mobile app (Android/iOS)
+├── desktop/     # Electron desktop app
+└── extension/   # Browser extension
 ```
 
 ## Getting Started
@@ -132,21 +149,40 @@ VITE_SOCKET_URL=http://localhost:4501
 - `GET /api/karma/leaderboard` - Get leaderboard
 - `GET /api/karma/tier-info` - Get tier information
 
+### Blind Karma (DTS||PES Phase 4)
+- `GET /api/karma/blind/public-key` - Get server signing key
+- `POST /api/karma/blind/issue` - Issue blind-signed token
+- `POST /api/karma/blind/redeem` - Redeem token for XP
+- `GET /api/karma/blind/balance` - Get blind karma balance
+
 ## WebSocket Events
 
-### Client → Server
+### Client -> Server
 - `matchmaking:join` - Join matchmaking queue
 - `matchmaking:cancel` - Leave queue
 - `match:ready` - Signal ready state
 - `match:skip` - Skip current match
 - `game:start` - Start a mini-game
-- `chat:message` - Send chat message
+- `chat:message` - Send chat message (supports `encrypted`, `nonce`, `counter` fields)
 
-### Server → Client
+### Server -> Client
 - `matchmaking:found` - Match found notification
 - `match:joined` - Successfully joined match
 - `match:ended` - Match ended summary
 - `xp:earned` - XP gain notification
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md) - System design and data flow
+- [Security](docs/SECURITY.md) - DTS||PES encryption system
+- [API Reference](docs/API.md) - REST endpoint documentation
+- [Frontend](docs/FRONTEND.md) - React components and state management
+- [WebSocket](docs/WEBSOCKET.md) - Real-time event reference
+- [Database](docs/DATABASE.md) - Schema and configuration
+- [Gamification](docs/GAMIFICATION.md) - Karma, tiers, and achievements
+- [Authentication](docs/AUTHENTICATION.md) - Auth flows and JWT
+- [Notifications](docs/NOTIFICATIONS.md) - Notification system
+- [Deployment](docs/DEPLOYMENT.md) - PM2 and infrastructure
 
 ## Legal
 

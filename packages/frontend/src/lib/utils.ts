@@ -38,9 +38,15 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-export type TierType = 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond' | 'master' | 'legend'
+export type TierType = 'newbie' | 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond' | 'master' | 'legend'
 
 export const tierColors: Record<TierType, { bg: string; text: string; border: string; glow: string }> = {
+  newbie: {
+    bg: 'bg-dark-500/20',
+    text: 'text-dark-300',
+    border: 'border-dark-500/30',
+    glow: 'shadow-dark-500/20',
+  },
   bronze: {
     bg: 'bg-amber-900/20',
     text: 'text-amber-500',

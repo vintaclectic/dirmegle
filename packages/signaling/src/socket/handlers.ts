@@ -131,14 +131,30 @@ export function handleConnection(io: SignalingServer): (socket: SignalingSocket)
     // Store in Redis for multi-instance support
     await setUserSocket(user.userId, socket.id, INSTANCE_ID);
 
-    // Check if user has an active match
+    // Check if user has an active match - verify room exists and user is participant
     const matchId = await getUserMatch(user.userId);
+    console.log(`[DEBUG] On connect - ${user.username} getUserMatch result: ${matchId}`);
+
     if (matchId) {
       const room = await getRoomOrLoad(matchId);
-      if (room) {
+      console.log(`[DEBUG] Room for ${matchId}: exists=${!!room}, hasUser=${room?.participants.has(user.userId)}`);
+
+      if (room && room.participants.has(user.userId)) {
         socket.data.currentMatchId = matchId;
+        console.log(`User ${user.username} reconnected to match ${matchId}`);
+      } else {
+        // Stale match data - clear it
+        console.log(`Clearing stale match data for user ${user.username}: ${matchId}`);
+        // Clear from Redis
+        const { removeUserMatch } = await import('../services/redis.js');
+        await removeUserMatch(user.userId);
       }
     }
+
+    // Also clear any stale queue entries
+    console.log(`[DEBUG] Clearing stale queues for ${user.username}`);
+    await leaveAllQueues(user.userId);
+    console.log(`[DEBUG] Done clearing queues for ${user.username}`);
 
     // Emit connection established
     socket.emit('connection:established', {

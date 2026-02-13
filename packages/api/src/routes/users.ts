@@ -10,8 +10,26 @@ import { verifyJWT, type JWTPayload } from '../middleware/auth.js';
 import type { DbUser } from '../db/schema.js';
 import type { UserTier, UserStats, UserCosmetics, LeaderboardEntry } from '@dirmegle/shared';
 
+// Social links validation schema
+const socialLinksSchema = z.object({
+  twitter: z.string().url().optional().or(z.literal('')),
+  instagram: z.string().url().optional().or(z.literal('')),
+  youtube: z.string().url().optional().or(z.literal('')),
+  twitch: z.string().url().optional().or(z.literal('')),
+  github: z.string().url().optional().or(z.literal('')),
+  website: z.string().url().optional().or(z.literal('')),
+}).partial();
+
 // Validation schemas
 const updateProfileSchema = z.object({
+  username: z.string()
+    .min(3, 'Username must be at least 3 characters')
+    .max(30, 'Username must be at most 30 characters')
+    .regex(/^[a-zA-Z0-9_-]+$/, 'Username can only contain letters, numbers, underscores, and hyphens')
+    .optional(),
+  bio: z.string()
+    .max(200, 'Bio must be at most 200 characters')
+    .optional(),
   interests: z
     .array(z.string().min(1).max(50))
     .max(10, 'Maximum 10 interests allowed')
@@ -28,6 +46,7 @@ const updateProfileSchema = z.object({
     )
     .optional()
     .nullable(),
+  socialLinks: socialLinksSchema.optional(),
 });
 
 const paginationSchema = z.object({
@@ -137,6 +156,27 @@ export async function userRoutes(fastify: FastifyInstance): Promise<void> {
         const updates: string[] = [];
         const values: (string | null)[] = [];
 
+        if (body.username !== undefined) {
+          // Check if username is already taken by another user
+          const existingUser = db.prepare('SELECT id FROM users WHERE username = ? AND id != ?').get(body.username, payload.userId);
+          if (existingUser) {
+            return reply.status(409).send({
+              success: false,
+              error: {
+                code: 'USERNAME_TAKEN',
+                message: 'This username is already taken',
+              },
+            });
+          }
+          updates.push('username = ?');
+          values.push(body.username);
+        }
+
+        if (body.bio !== undefined) {
+          updates.push('bio = ?');
+          values.push(body.bio);
+        }
+
         if (body.interests !== undefined) {
           updates.push('interests = ?');
           values.push(stringifyJsonField(body.interests));
@@ -150,6 +190,15 @@ export async function userRoutes(fastify: FastifyInstance): Promise<void> {
         if (body.avatarUrl !== undefined) {
           updates.push('avatar_url = ?');
           values.push(body.avatarUrl);
+        }
+
+        if (body.socialLinks !== undefined) {
+          // Filter out empty string values
+          const filteredLinks = Object.fromEntries(
+            Object.entries(body.socialLinks).filter(([, v]) => v && v.trim() !== '')
+          );
+          updates.push('social_links = ?');
+          values.push(stringifyJsonField(filteredLinks));
         }
 
         if (updates.length === 0) {
@@ -183,8 +232,10 @@ export async function userRoutes(fastify: FastifyInstance): Promise<void> {
             username: updatedUser.username,
             email: updatedUser.email,
             avatarUrl: updatedUser.avatar_url,
+            bio: updatedUser.bio || '',
             interests: parseJsonField<string[]>(updatedUser.interests, []),
             vibeTags: parseJsonField<string[]>(updatedUser.vibe_tags, []),
+            socialLinks: parseJsonField<Record<string, string>>(updatedUser.social_links, {}),
             karmaXP: updatedUser.karma_xp,
             tier: updatedUser.tier,
           },

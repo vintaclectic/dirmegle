@@ -1,249 +1,909 @@
+/**
+ * useWebRTC - Revolutionary P2P Video Streaming Hook
+ *
+ * Features:
+ * - Auto-connects to all participants when match starts
+ * - Perfect negotiation pattern for glare-free connections
+ * - Automatic ICE restart on connection failure
+ * - Connection quality monitoring
+ * - Data channel for low-latency messaging
+ * - Seamless stream integration with match store
+ */
+
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { useSocket } from './useSocket'
+import { useMatchStore } from '@/stores/matchStore'
+import { useAuthStore } from '@/stores/authStore'
+import { usePrivacyStore } from '@/stores/privacyStore'
 
-export interface PeerConnection {
-  peerId: string
-  connection: RTCPeerConnection
-  stream: MediaStream | null
-}
-
-export interface UseWebRTCReturn {
-  peers: Map<string, PeerConnection>
-  localStream: MediaStream | null
-  isConnecting: boolean
-  error: Error | null
-  initializeMedia: () => Promise<MediaStream | null>
-  connectToPeer: (peerId: string) => Promise<void>
-  disconnectFromPeer: (peerId: string) => void
-  disconnectAll: () => void
-  addLocalTrack: (track: MediaStreamTrack) => void
-  removeLocalTrack: (track: MediaStreamTrack) => void
-}
-
-const ICE_SERVERS: RTCIceServer[] = [
+// STUN/TURN servers for NAT traversal - using multiple for redundancy
+const BASE_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun3.l.google.com:19302' },
+  { urls: 'stun:stun4.l.google.com:19302' },
+  { urls: 'stun:openrelay.metered.ca:80' },
+  // Free TURN servers for better NAT traversal (replace with your own in production)
+  {
+    urls: 'turn:openrelay.metered.ca:80',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+  {
+    urls: 'turn:openrelay.metered.ca:443',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
 ]
 
-export function useWebRTC(): UseWebRTCReturn {
-  const [peers, setPeers] = useState<Map<string, PeerConnection>>(new Map())
+/**
+ * Build RTCConfiguration based on privacy settings.
+ *
+ * When relayOnlyMode is true, sets iceTransportPolicy to 'relay'
+ * which forces ALL media through TURN servers so peers never see
+ * each other's real IP addresses via ICE candidates.
+ */
+function buildRTCConfig(relayOnly: boolean): RTCConfiguration {
+  return {
+    iceServers: BASE_ICE_SERVERS,
+    iceTransportPolicy: relayOnly ? 'relay' : 'all',
+    iceCandidatePoolSize: 10,
+    bundlePolicy: 'max-bundle',
+    rtcpMuxPolicy: 'require',
+  }
+}
+
+/**
+ * Determine whether an ICE candidate should be sent to the remote peer
+ * based on the current privacy settings.
+ *
+ * When blockWebRTCIPLeak is true, only relay candidates are forwarded.
+ * Host and srflx (server-reflexive) candidates contain the user's real
+ * IP address and are filtered out.
+ */
+function shouldSendCandidate(
+  candidate: RTCIceCandidate,
+  blockIPLeak: boolean
+): boolean {
+  if (!blockIPLeak) return true
+
+  // Parse candidate type from the candidate string
+  // Format: "candidate:... typ <type> ..."
+  const candidateStr = candidate.candidate
+  if (!candidateStr) return true // End-of-candidates signal, always send
+
+  // Extract the candidate type
+  const typeMatch = candidateStr.match(/typ\s+(host|srflx|prflx|relay)/)
+  if (!typeMatch) return true // Cannot parse, allow through
+
+  const candidateType = typeMatch[1]
+
+  // Only allow relay candidates when blocking IP leaks
+  if (candidateType === 'relay') {
+    return true
+  }
+
+  console.log(`[WebRTC] Privacy: Filtering ${candidateType} ICE candidate (IP leak protection)`)
+  return false
+}
+
+// Media constraints for optimal quality
+const MEDIA_CONSTRAINTS: MediaStreamConstraints = {
+  video: {
+    width: { ideal: 1280, max: 1920 },
+    height: { ideal: 720, max: 1080 },
+    frameRate: { ideal: 30, max: 60 },
+    facingMode: 'user',
+  },
+  audio: {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+    sampleRate: 48000,
+  },
+}
+
+export interface PeerConnection {
+  odificuserId: string
+  username: string
+  connection: RTCPeerConnection
+  stream: MediaStream | null
+  dataChannel: RTCDataChannel | null
+  isConnected: boolean
+  connectionState: RTCPeerConnectionState
+  iceConnectionState: RTCIceConnectionState
+}
+
+export type ConnectionQuality = 'excellent' | 'good' | 'fair' | 'poor' | 'disconnected'
+
+export interface UseWebRTCOptions {
+  autoConnect?: boolean
+  /** Callback for custom data channel messages (e2ee, etc.) */
+  onDataMessage?: (fromUserId: string, data: any) => void
+}
+
+export interface UseWebRTCReturn {
+  // State
+  peers: Map<string, PeerConnection>
+  localStream: MediaStream | null
+  remoteStreams: Map<string, MediaStream>
+  isConnecting: boolean
+  connectionQuality: ConnectionQuality
+  error: Error | null
+
+  // Actions
+  initializeMedia: (constraints?: MediaStreamConstraints) => Promise<MediaStream | null>
+  connectToPeer: (odificuserId: string) => Promise<void>
+  connectToAll: () => Promise<void>
+  disconnectFromPeer: (odificuserId: string) => void
+  disconnectAll: () => void
+
+  // Media controls
+  toggleAudio: () => void
+  toggleVideo: () => void
+  replaceTrack: (oldTrack: MediaStreamTrack, newTrack: MediaStreamTrack) => void
+
+  // Screen sharing
+  startScreenShare: (screenStream: MediaStream) => void
+  stopScreenShare: () => void
+
+  // Data channel
+  sendMessage: (odificuserId: string, message: unknown) => void
+  broadcastMessage: (message: unknown) => void
+}
+
+export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
+  const { autoConnect = true, onDataMessage: externalDataHandler } = options
+
+  // State
   const [localStream, setLocalStream] = useState<MediaStream | null>(null)
+  const [remoteStreams, setRemoteStreams] = useState<Map<string, MediaStream>>(new Map())
   const [isConnecting, setIsConnecting] = useState(false)
+  const [connectionQuality, setConnectionQuality] = useState<ConnectionQuality>('disconnected')
   const [error, setError] = useState<Error | null>(null)
 
+  // Refs for mutable state that doesn't trigger re-renders
   const peersRef = useRef<Map<string, PeerConnection>>(new Map())
   const localStreamRef = useRef<MediaStream | null>(null)
+  const pendingCandidatesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map())
+  const makingOfferRef = useRef<Set<string>>(new Set())
+  const connectionInitiatedRef = useRef<Set<string>>(new Set())
+  // Track screen share senders per peer so we can remove them later
+  const screenSendersRef = useRef<Map<string, RTCRtpSender>>(new Map())
 
-  const { emit, subscribe, isConnected } = useSocket()
+  // Hooks
+  const { emit, subscribe, isConnected: socketConnected } = useSocket()
+  const { matchId, participants, updateParticipant } = useMatchStore()
+  const { user } = useAuthStore()
+  const { relayOnlyMode, blockWebRTCIPLeak } = usePrivacyStore()
 
-  // Initialize local media
-  const initializeMedia = useCallback(async (): Promise<MediaStream | null> => {
+  // Force re-render of peers
+  const [, forceUpdate] = useState({})
+  const updatePeers = useCallback(() => forceUpdate({}), [])
+
+  // Initialize local media stream
+  const initializeMedia = useCallback(async (
+    constraints: MediaStreamConstraints = MEDIA_CONSTRAINTS
+  ): Promise<MediaStream | null> => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-        },
-      })
+      console.log('[WebRTC] Initializing media stream')
+
+      // Stop existing stream first
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach(track => track.stop())
+      }
+
+      const stream = await navigator.mediaDevices.getUserMedia(constraints)
 
       localStreamRef.current = stream
       setLocalStream(stream)
+      setError(null)
+
+      console.log('[WebRTC] Media stream initialized:', {
+        videoTracks: stream.getVideoTracks().length,
+        audioTracks: stream.getAudioTracks().length,
+      })
+
       return stream
     } catch (err) {
-      const error = err instanceof Error ? err : new Error('Failed to access media')
+      const error = err instanceof Error ? err : new Error('Failed to access media devices')
+      console.error('[WebRTC] Media initialization error:', error)
       setError(error)
       return null
     }
   }, [])
 
-  // Create a new peer connection
-  const createPeerConnection = useCallback((peerId: string): RTCPeerConnection => {
-    const connection = new RTCPeerConnection({
-      iceServers: ICE_SERVERS,
-    })
+  // Create peer connection with all the bells and whistles
+  const createPeerConnection = useCallback((odificuserId: string, username: string): RTCPeerConnection => {
+    console.log(`[WebRTC] Creating peer connection for ${username} (${odificuserId})`)
+    console.log(`[WebRTC] Privacy settings: relayOnly=${relayOnlyMode}, blockIPLeak=${blockWebRTCIPLeak}`)
 
-    // Add local tracks to the connection
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((track) => {
-        connection.addTrack(track, localStreamRef.current!)
-      })
+    const rtcConfig = buildRTCConfig(relayOnlyMode)
+    const pc = new RTCPeerConnection(rtcConfig)
+
+    // Create peer entry
+    const peer: PeerConnection = {
+      odificuserId,
+      username,
+      connection: pc,
+      stream: null,
+      dataChannel: null,
+      isConnected: false,
+      connectionState: pc.connectionState,
+      iceConnectionState: pc.iceConnectionState,
     }
 
-    // Handle ICE candidates
-    connection.onicecandidate = (event) => {
+    // ICE candidate handler - send to peer via signaling
+    // Applies privacy filtering to prevent IP address leaks
+    pc.onicecandidate = (event) => {
       if (event.candidate) {
-        emit('webrtc:ice-candidate', {
-          peerId,
-          candidate: event.candidate,
-        })
-      }
-    }
-
-    // Handle connection state changes
-    connection.onconnectionstatechange = () => {
-      console.log(`[WebRTC] Connection state with ${peerId}:`, connection.connectionState)
-
-      if (connection.connectionState === 'failed' || connection.connectionState === 'disconnected') {
-        disconnectFromPeer(peerId)
-      }
-    }
-
-    // Handle incoming tracks
-    connection.ontrack = (event) => {
-      console.log(`[WebRTC] Received track from ${peerId}`)
-
-      const peerConnection = peersRef.current.get(peerId)
-      if (peerConnection) {
-        peerConnection.stream = event.streams[0]
-        peersRef.current.set(peerId, peerConnection)
-        setPeers(new Map(peersRef.current))
-      }
-    }
-
-    return connection
-  }, [emit])
-
-  // Connect to a peer
-  const connectToPeer = useCallback(
-    async (peerId: string): Promise<void> => {
-      setIsConnecting(true)
-      setError(null)
-
-      try {
-        const connection = createPeerConnection(peerId)
-
-        const peerConnection: PeerConnection = {
-          peerId,
-          connection,
-          stream: null,
+        // Apply ICE candidate filtering based on privacy settings
+        if (!shouldSendCandidate(event.candidate, blockWebRTCIPLeak)) {
+          return // Candidate filtered out for privacy
         }
 
-        peersRef.current.set(peerId, peerConnection)
-        setPeers(new Map(peersRef.current))
+        console.log(`[WebRTC] Sending ICE candidate to ${username}`)
+        emit('webrtc:ice-candidate', {
+          targetUserId: odificuserId,
+          candidate: event.candidate.toJSON(),
+        })
+      }
+    }
 
-        // Create and send offer
-        const offer = await connection.createOffer()
-        await connection.setLocalDescription(offer)
+    // ICE gathering state
+    pc.onicegatheringstatechange = () => {
+      console.log(`[WebRTC] ICE gathering state for ${username}: ${pc.iceGatheringState}`)
+    }
 
-        emit('webrtc:offer', {
-          peerId,
-          offer: connection.localDescription,
+    // ICE connection state - handle reconnection
+    pc.oniceconnectionstatechange = () => {
+      console.log(`[WebRTC] ICE connection state for ${username}: ${pc.iceConnectionState}`)
+
+      peer.iceConnectionState = pc.iceConnectionState
+
+      switch (pc.iceConnectionState) {
+        case 'connected':
+        case 'completed':
+          peer.isConnected = true
+          setConnectionQuality('good')
+          break
+        case 'disconnected':
+          peer.isConnected = false
+          setConnectionQuality('poor')
+          // Try to restart ICE
+          console.log(`[WebRTC] Attempting ICE restart for ${username}`)
+          pc.restartIce()
+          break
+        case 'failed':
+          peer.isConnected = false
+          setConnectionQuality('disconnected')
+          // Attempt full reconnection
+          console.log(`[WebRTC] ICE failed for ${username}, attempting reconnection`)
+          setTimeout(() => {
+            if (peersRef.current.has(odificuserId)) {
+              disconnectFromPeer(odificuserId)
+              connectToPeer(odificuserId)
+            }
+          }, 2000)
+          break
+        case 'closed':
+          peer.isConnected = false
+          break
+      }
+
+      updatePeers()
+    }
+
+    // Connection state changes
+    pc.onconnectionstatechange = () => {
+      console.log(`[WebRTC] Connection state for ${username}: ${pc.connectionState}`)
+      peer.connectionState = pc.connectionState
+
+      if (pc.connectionState === 'connected') {
+        setIsConnecting(false)
+        peer.isConnected = true
+        monitorConnectionQuality(pc)
+      } else if (pc.connectionState === 'failed') {
+        peer.isConnected = false
+      }
+
+      updatePeers()
+    }
+
+    // Incoming tracks - this is where the magic happens!
+    pc.ontrack = (event) => {
+      console.log(`[WebRTC] Received ${event.track.kind} track from ${username}`)
+
+      const [remoteStream] = event.streams
+      if (remoteStream) {
+        peer.stream = remoteStream
+
+        // Update remote streams state
+        setRemoteStreams(prev => {
+          const next = new Map(prev)
+          next.set(odificuserId, remoteStream)
+          return next
         })
 
-        setIsConnecting(false)
-      } catch (err) {
-        const error = err instanceof Error ? err : new Error('Failed to connect to peer')
-        setError(error)
-        setIsConnecting(false)
-        throw error
-      }
-    },
-    [createPeerConnection, emit]
-  )
+        // Update participant in match store with stream
+        updateParticipant(odificuserId, { stream: remoteStream } as any)
 
-  // Disconnect from a peer
-  const disconnectFromPeer = useCallback((peerId: string) => {
-    const peerConnection = peersRef.current.get(peerId)
-    if (peerConnection) {
-      peerConnection.connection.close()
-      if (peerConnection.stream) {
-        peerConnection.stream.getTracks().forEach((track) => track.stop())
+        console.log(`[WebRTC] Remote stream set for ${username}:`, {
+          videoTracks: remoteStream.getVideoTracks().length,
+          audioTracks: remoteStream.getAudioTracks().length,
+        })
       }
-      peersRef.current.delete(peerId)
-      setPeers(new Map(peersRef.current))
+
+      // Handle track ending
+      event.track.onended = () => {
+        console.log(`[WebRTC] ${event.track.kind} track ended from ${username}`)
+      }
+
+      event.track.onmute = () => {
+        console.log(`[WebRTC] ${event.track.kind} track muted from ${username}`)
+        if (event.track.kind === 'audio') {
+          updateParticipant(odificuserId, { isMuted: true })
+        } else {
+          updateParticipant(odificuserId, { isVideoOff: true })
+        }
+      }
+
+      event.track.onunmute = () => {
+        console.log(`[WebRTC] ${event.track.kind} track unmuted from ${username}`)
+        if (event.track.kind === 'audio') {
+          updateParticipant(odificuserId, { isMuted: false })
+        } else {
+          updateParticipant(odificuserId, { isVideoOff: false })
+        }
+      }
+    }
+
+    // Negotiation needed - using perfect negotiation pattern
+    pc.onnegotiationneeded = async () => {
+      console.log(`[WebRTC] Negotiation needed for ${username}`)
+
+      if (makingOfferRef.current.has(odificuserId)) {
+        console.log(`[WebRTC] Already making offer to ${username}, skipping`)
+        return
+      }
+
+      try {
+        makingOfferRef.current.add(odificuserId)
+
+        const offer = await pc.createOffer()
+
+        // Check if we're still in stable state
+        if (pc.signalingState !== 'stable') {
+          console.log(`[WebRTC] Signaling state changed during offer creation for ${username}`)
+          return
+        }
+
+        await pc.setLocalDescription(offer)
+
+        console.log(`[WebRTC] Sending offer to ${username}`)
+        emit('webrtc:offer', {
+          targetUserId: odificuserId,
+          sdp: pc.localDescription,
+        })
+      } catch (err) {
+        console.error(`[WebRTC] Error during negotiation with ${username}:`, err)
+      } finally {
+        makingOfferRef.current.delete(odificuserId)
+      }
+    }
+
+    // Create data channel for messaging
+    const dataChannel = pc.createDataChannel('dirmegle-data', {
+      ordered: true,
+      maxRetransmits: 3,
+    })
+
+    dataChannel.onopen = () => {
+      console.log(`[WebRTC] Data channel open with ${username}`)
+      peer.dataChannel = dataChannel
+    }
+
+    dataChannel.onclose = () => {
+      console.log(`[WebRTC] Data channel closed with ${username}`)
+    }
+
+    dataChannel.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data)
+        handleDataMessage(odificuserId, data)
+      } catch {
+        console.log(`[WebRTC] Non-JSON message from ${username}:`, event.data)
+      }
+    }
+
+    // Handle incoming data channels
+    pc.ondatachannel = (event) => {
+      console.log(`[WebRTC] Incoming data channel from ${username}`)
+      const channel = event.channel
+
+      channel.onmessage = (e) => {
+        try {
+          const data = JSON.parse(e.data)
+          handleDataMessage(odificuserId, data)
+        } catch {
+          console.log(`[WebRTC] Non-JSON message from ${username}:`, e.data)
+        }
+      }
+
+      peer.dataChannel = channel
+    }
+
+    peersRef.current.set(odificuserId, peer)
+    updatePeers()
+
+    return pc
+  }, [emit, updateParticipant, updatePeers, relayOnlyMode, blockWebRTCIPLeak])
+
+  // Handle data channel messages
+  const handleDataMessage = useCallback((fromUserId: string, data: any) => {
+    console.log(`[WebRTC] Data message from ${fromUserId}:`, data.type)
+
+    switch (data.type) {
+      case 'chat':
+        // Plaintext chat -- forward to external handler for display
+        externalDataHandler?.(fromUserId, data)
+        break
+      case 'chat:encrypted':
+        // E2EE encrypted chat -- forward to external handler for decryption
+        externalDataHandler?.(fromUserId, data)
+        break
+      case 'e2ee:pubkey':
+        // E2EE key exchange -- forward to external handler
+        externalDataHandler?.(fromUserId, data)
+        break
+      case 'mute':
+        updateParticipant(fromUserId, { isMuted: data.muted })
+        break
+      case 'video':
+        updateParticipant(fromUserId, { isVideoOff: data.videoOff })
+        break
+      case 'speaking':
+        updateParticipant(fromUserId, { isSpeaking: data.speaking })
+        break
+      case 'reaction':
+        // Handle reactions
+        break
+      default:
+        // Forward unknown message types to external handler
+        externalDataHandler?.(fromUserId, data)
+        break
+    }
+  }, [updateParticipant, externalDataHandler])
+
+  // Monitor connection quality
+  const monitorConnectionQuality = useCallback(async (pc: RTCPeerConnection) => {
+    try {
+      const stats = await pc.getStats()
+      let rtt = 0
+      let packetsLost = 0
+      let packetsReceived = 1
+
+      stats.forEach((report) => {
+        if (report.type === 'candidate-pair' && report.state === 'succeeded') {
+          rtt = report.currentRoundTripTime * 1000 || 0 // Convert to ms
+        }
+        if (report.type === 'inbound-rtp' && report.kind === 'video') {
+          packetsLost = report.packetsLost || 0
+          packetsReceived = report.packetsReceived || 1
+        }
+      })
+
+      const lossRate = packetsLost / (packetsLost + packetsReceived)
+
+      if (rtt < 100 && lossRate < 0.01) {
+        setConnectionQuality('excellent')
+      } else if (rtt < 200 && lossRate < 0.03) {
+        setConnectionQuality('good')
+      } else if (rtt < 400 && lossRate < 0.1) {
+        setConnectionQuality('fair')
+      } else {
+        setConnectionQuality('poor')
+      }
+    } catch (err) {
+      // Stats not available yet
     }
   }, [])
+
+  // Connect to a specific peer
+  const connectToPeer = useCallback(async (odificuserId: string): Promise<void> => {
+    if (!localStreamRef.current) {
+      console.warn('[WebRTC] No local stream, initializing media first')
+      await initializeMedia()
+    }
+
+    if (!localStreamRef.current) {
+      throw new Error('Failed to initialize media')
+    }
+
+    // Find participant info
+    const participant = participants.find(p =>
+      p.odificuserId === odificuserId || p.id === odificuserId
+    )
+    const username = participant?.username || odificuserId
+
+    // Check if already connecting/connected
+    if (connectionInitiatedRef.current.has(odificuserId)) {
+      console.log(`[WebRTC] Connection already initiated to ${username}`)
+      return
+    }
+
+    connectionInitiatedRef.current.add(odificuserId)
+    setIsConnecting(true)
+    setError(null)
+
+    try {
+      console.log(`[WebRTC] Initiating connection to ${username}`)
+
+      // Get or create peer connection
+      let peer = peersRef.current.get(odificuserId)
+      let pc: RTCPeerConnection
+
+      if (peer) {
+        pc = peer.connection
+      } else {
+        pc = createPeerConnection(odificuserId, username)
+        peer = peersRef.current.get(odificuserId)!
+      }
+
+      // Add local tracks
+      const existingSenders = pc.getSenders()
+      localStreamRef.current.getTracks().forEach((track) => {
+        const existingSender = existingSenders.find(s => s.track?.kind === track.kind)
+        if (!existingSender) {
+          console.log(`[WebRTC] Adding ${track.kind} track to connection`)
+          pc.addTrack(track, localStreamRef.current!)
+        } else if (existingSender.track !== track) {
+          console.log(`[WebRTC] Replacing ${track.kind} track`)
+          existingSender.replaceTrack(track)
+        }
+      })
+
+      // Create and send offer
+      makingOfferRef.current.add(odificuserId)
+
+      const offer = await pc.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: true,
+      })
+
+      await pc.setLocalDescription(offer)
+
+      console.log(`[WebRTC] Sending offer to ${username}`)
+      emit('webrtc:offer', {
+        targetUserId: odificuserId,
+        sdp: pc.localDescription,
+      })
+
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error('Failed to connect to peer')
+      console.error(`[WebRTC] Connection error to ${odificuserId}:`, error)
+      setError(error)
+      connectionInitiatedRef.current.delete(odificuserId)
+      throw error
+    } finally {
+      makingOfferRef.current.delete(odificuserId)
+    }
+  }, [participants, initializeMedia, createPeerConnection, emit])
+
+  // Connect to all participants
+  const connectToAll = useCallback(async (): Promise<void> => {
+    console.log('[WebRTC] Connecting to all participants:', participants.length)
+    console.log('[WebRTC] Current user ID:', user?.id)
+    console.log('[WebRTC] Participants:', participants.map(p => ({
+      id: p.id,
+      odificuserId: p.odificuserId,
+      username: p.username,
+    })))
+
+    let connectAttempts = 0
+
+    for (const participant of participants) {
+      const odificuserId = participant.odificuserId || participant.id
+
+      console.log(`[WebRTC] Checking participant ${participant.username}: odificuserId=${odificuserId}, myId=${user?.id}`)
+
+      // Don't connect to self
+      if (odificuserId === user?.id) {
+        console.log(`[WebRTC] Skipping self: ${participant.username}`)
+        continue
+      }
+
+      // Don't reconnect if already connected
+      if (peersRef.current.get(odificuserId)?.isConnected) {
+        console.log(`[WebRTC] Already connected to ${participant.username}`)
+        continue
+      }
+
+      connectAttempts++
+      try {
+        console.log(`[WebRTC] Initiating connection to ${participant.username} (${odificuserId})`)
+        await connectToPeer(odificuserId)
+        // Small delay between connections to prevent overwhelming
+        await new Promise(resolve => setTimeout(resolve, 100))
+      } catch (err) {
+        console.error(`[WebRTC] Failed to connect to ${participant.username}:`, err)
+      }
+    }
+
+    console.log(`[WebRTC] Connection attempts made: ${connectAttempts}`)
+  }, [participants, user?.id, connectToPeer])
+
+  // Disconnect from a peer
+  const disconnectFromPeer = useCallback((odificuserId: string) => {
+    const peer = peersRef.current.get(odificuserId)
+    if (peer) {
+      console.log(`[WebRTC] Disconnecting from ${peer.username}`)
+
+      peer.dataChannel?.close()
+      peer.connection.close()
+
+      peersRef.current.delete(odificuserId)
+      connectionInitiatedRef.current.delete(odificuserId)
+      pendingCandidatesRef.current.delete(odificuserId)
+
+      setRemoteStreams(prev => {
+        const next = new Map(prev)
+        next.delete(odificuserId)
+        return next
+      })
+
+      updatePeers()
+    }
+  }, [updatePeers])
 
   // Disconnect from all peers
   const disconnectAll = useCallback(() => {
+    console.log('[WebRTC] Disconnecting from all peers')
+
     peersRef.current.forEach((peer) => {
+      peer.dataChannel?.close()
       peer.connection.close()
-      if (peer.stream) {
-        peer.stream.getTracks().forEach((track) => track.stop())
-      }
     })
+
     peersRef.current.clear()
-    setPeers(new Map())
+    connectionInitiatedRef.current.clear()
+    pendingCandidatesRef.current.clear()
+    makingOfferRef.current.clear()
+
+    setRemoteStreams(new Map())
+    setConnectionQuality('disconnected')
 
     if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((track) => track.stop())
+      localStreamRef.current.getTracks().forEach(track => track.stop())
       localStreamRef.current = null
       setLocalStream(null)
     }
+
+    updatePeers()
+  }, [updatePeers])
+
+  // Toggle audio
+  const toggleAudio = useCallback(() => {
+    if (localStreamRef.current) {
+      const audioTrack = localStreamRef.current.getAudioTracks()[0]
+      if (audioTrack) {
+        audioTrack.enabled = !audioTrack.enabled
+        broadcastMessage({ type: 'mute', muted: !audioTrack.enabled })
+      }
+    }
   }, [])
 
-  // Add a local track to all peer connections
-  const addLocalTrack = useCallback((track: MediaStreamTrack) => {
-    if (!localStreamRef.current) return
-
-    peersRef.current.forEach((peer) => {
-      peer.connection.addTrack(track, localStreamRef.current!)
-    })
+  // Toggle video
+  const toggleVideo = useCallback(() => {
+    if (localStreamRef.current) {
+      const videoTrack = localStreamRef.current.getVideoTracks()[0]
+      if (videoTrack) {
+        videoTrack.enabled = !videoTrack.enabled
+        broadcastMessage({ type: 'video', videoOff: !videoTrack.enabled })
+      }
+    }
   }, [])
 
-  // Remove a local track from all peer connections
-  const removeLocalTrack = useCallback((track: MediaStreamTrack) => {
+  // Replace a track (e.g., when switching cameras)
+  const replaceTrack = useCallback((oldTrack: MediaStreamTrack, newTrack: MediaStreamTrack) => {
     peersRef.current.forEach((peer) => {
-      const senders = peer.connection.getSenders()
-      const sender = senders.find((s) => s.track === track)
+      const sender = peer.connection.getSenders().find(s => s.track === oldTrack)
       if (sender) {
-        peer.connection.removeTrack(sender)
+        sender.replaceTrack(newTrack)
       }
     })
   }, [])
 
-  // Handle incoming WebRTC signals
+  // Send message to specific peer
+  const sendMessage = useCallback((odificuserId: string, message: unknown) => {
+    const peer = peersRef.current.get(odificuserId)
+    if (peer?.dataChannel?.readyState === 'open') {
+      peer.dataChannel.send(JSON.stringify(message))
+    }
+  }, [])
+
+  // Broadcast message to all peers
+  const broadcastMessage = useCallback((message: unknown) => {
+    const data = JSON.stringify(message)
+    peersRef.current.forEach((peer) => {
+      if (peer.dataChannel?.readyState === 'open') {
+        peer.dataChannel.send(data)
+      }
+    })
+  }, [])
+
+  // Start screen sharing - adds the screen video track to all peer connections
+  const startScreenShare = useCallback((screenStream: MediaStream) => {
+    const screenTrack = screenStream.getVideoTracks()[0]
+    if (!screenTrack) {
+      console.error('[WebRTC] No video track in screen share stream')
+      return
+    }
+
+    console.log('[WebRTC] Adding screen share track to all peers')
+
+    peersRef.current.forEach((peer, odificuserId) => {
+      try {
+        const sender = peer.connection.addTrack(screenTrack, screenStream)
+        screenSendersRef.current.set(odificuserId, sender)
+        console.log(`[WebRTC] Added screen share track to peer ${peer.username}`)
+      } catch (err) {
+        console.error(`[WebRTC] Failed to add screen share track to ${peer.username}:`, err)
+      }
+    })
+
+    // Also notify via data channel so remote UI can label the stream
+    broadcastMessage({ type: 'screen:start' })
+  }, [broadcastMessage])
+
+  // Stop screen sharing - removes the screen share track from all peer connections
+  const stopScreenShare = useCallback(() => {
+    console.log('[WebRTC] Removing screen share track from all peers')
+
+    screenSendersRef.current.forEach((sender, odificuserId) => {
+      const peer = peersRef.current.get(odificuserId)
+      if (peer) {
+        try {
+          peer.connection.removeTrack(sender)
+          console.log(`[WebRTC] Removed screen share track from peer ${peer.username}`)
+        } catch (err) {
+          console.error(`[WebRTC] Failed to remove screen share track from ${peer.username}:`, err)
+        }
+      }
+    })
+    screenSendersRef.current.clear()
+
+    // Notify via data channel
+    broadcastMessage({ type: 'screen:stop' })
+  }, [broadcastMessage])
+
+  // Handle incoming signaling messages
   useEffect(() => {
-    if (!isConnected) return
+    if (!socketConnected) return
 
     // Handle incoming offer
-    const handleOffer = async (data: { peerId: string; offer: RTCSessionDescriptionInit }) => {
-      console.log('[WebRTC] Received offer from:', data.peerId)
+    const handleOffer = async (data: { fromUserId: string; sdp: RTCSessionDescriptionInit }) => {
+      const { fromUserId, sdp } = data
 
-      let peerConnection = peersRef.current.get(data.peerId)
+      // Find participant info
+      const participant = participants.find(p =>
+        p.odificuserId === fromUserId || p.id === fromUserId
+      )
+      const username = participant?.username || fromUserId
 
-      if (!peerConnection) {
-        const connection = createPeerConnection(data.peerId)
-        peerConnection = {
-          peerId: data.peerId,
-          connection,
-          stream: null,
-        }
-        peersRef.current.set(data.peerId, peerConnection)
-        setPeers(new Map(peersRef.current))
+      console.log(`[WebRTC] Received offer from ${username}`)
+
+      // Get or create peer connection
+      let peer = peersRef.current.get(fromUserId)
+      let pc: RTCPeerConnection
+
+      if (peer) {
+        pc = peer.connection
+      } else {
+        pc = createPeerConnection(fromUserId, username)
+        peer = peersRef.current.get(fromUserId)!
       }
 
-      await peerConnection.connection.setRemoteDescription(new RTCSessionDescription(data.offer))
+      // Perfect negotiation: handle offer collision
+      const offerCollision = makingOfferRef.current.has(fromUserId) || pc.signalingState !== 'stable'
 
-      const answer = await peerConnection.connection.createAnswer()
-      await peerConnection.connection.setLocalDescription(answer)
+      // Determine politeness by comparing user IDs (lexicographically larger = polite)
+      const weArePolite = (user?.id || '') > fromUserId
 
-      emit('webrtc:answer', {
-        peerId: data.peerId,
-        answer: peerConnection.connection.localDescription,
-      })
+      if (offerCollision) {
+        if (!weArePolite) {
+          console.log(`[WebRTC] Ignoring offer from ${username} due to collision (we're impolite)`)
+          return
+        }
+        console.log(`[WebRTC] Handling collision from ${username} (we're polite)`)
+      }
+
+      try {
+        await pc.setRemoteDescription(new RTCSessionDescription(sdp))
+
+        // Add local tracks if not already added
+        if (localStreamRef.current) {
+          const senders = pc.getSenders()
+          localStreamRef.current.getTracks().forEach((track) => {
+            const existingSender = senders.find(s => s.track?.kind === track.kind)
+            if (!existingSender) {
+              pc.addTrack(track, localStreamRef.current!)
+            }
+          })
+        }
+
+        // Process pending ICE candidates
+        const pendingCandidates = pendingCandidatesRef.current.get(fromUserId) || []
+        for (const candidate of pendingCandidates) {
+          await pc.addIceCandidate(new RTCIceCandidate(candidate))
+        }
+        pendingCandidatesRef.current.delete(fromUserId)
+
+        // Create and send answer
+        const answer = await pc.createAnswer()
+        await pc.setLocalDescription(answer)
+
+        console.log(`[WebRTC] Sending answer to ${username}`)
+        emit('webrtc:answer', {
+          targetUserId: fromUserId,
+          sdp: pc.localDescription,
+        })
+
+        connectionInitiatedRef.current.add(fromUserId)
+      } catch (err) {
+        console.error(`[WebRTC] Error handling offer from ${username}:`, err)
+      }
     }
 
     // Handle incoming answer
-    const handleAnswer = async (data: { peerId: string; answer: RTCSessionDescriptionInit }) => {
-      console.log('[WebRTC] Received answer from:', data.peerId)
+    const handleAnswer = async (data: { fromUserId: string; sdp: RTCSessionDescriptionInit }) => {
+      const { fromUserId, sdp } = data
 
-      const peerConnection = peersRef.current.get(data.peerId)
-      if (peerConnection) {
-        await peerConnection.connection.setRemoteDescription(new RTCSessionDescription(data.answer))
+      const peer = peersRef.current.get(fromUserId)
+      if (!peer) {
+        console.warn(`[WebRTC] Received answer from unknown peer: ${fromUserId}`)
+        return
+      }
+
+      console.log(`[WebRTC] Received answer from ${peer.username}`)
+
+      try {
+        await peer.connection.setRemoteDescription(new RTCSessionDescription(sdp))
+
+        // Process pending ICE candidates
+        const pendingCandidates = pendingCandidatesRef.current.get(fromUserId) || []
+        for (const candidate of pendingCandidates) {
+          await peer.connection.addIceCandidate(new RTCIceCandidate(candidate))
+        }
+        pendingCandidatesRef.current.delete(fromUserId)
+
+        setIsConnecting(false)
+      } catch (err) {
+        console.error(`[WebRTC] Error handling answer from ${peer.username}:`, err)
       }
     }
 
     // Handle incoming ICE candidate
-    const handleIceCandidate = async (data: { peerId: string; candidate: RTCIceCandidateInit }) => {
-      const peerConnection = peersRef.current.get(data.peerId)
-      if (peerConnection) {
-        await peerConnection.connection.addIceCandidate(new RTCIceCandidate(data.candidate))
+    const handleIceCandidate = async (data: { fromUserId: string; candidate: RTCIceCandidateInit }) => {
+      const { fromUserId, candidate } = data
+
+      const peer = peersRef.current.get(fromUserId)
+
+      // If no peer connection yet, or remote description not set, queue the candidate
+      if (!peer || !peer.connection.remoteDescription) {
+        const pending = pendingCandidatesRef.current.get(fromUserId) || []
+        pending.push(candidate)
+        pendingCandidatesRef.current.set(fromUserId, pending)
+        console.log(`[WebRTC] Queued ICE candidate from ${fromUserId}`)
+        return
+      }
+
+      try {
+        await peer.connection.addIceCandidate(new RTCIceCandidate(candidate))
+        console.log(`[WebRTC] Added ICE candidate from ${peer.username}`)
+      } catch (err) {
+        console.error(`[WebRTC] Error adding ICE candidate:`, err)
       }
     }
 
@@ -256,7 +916,50 @@ export function useWebRTC(): UseWebRTCReturn {
       unsubAnswer()
       unsubIce()
     }
-  }, [isConnected, createPeerConnection, emit, subscribe])
+  }, [socketConnected, user?.id, participants, createPeerConnection, emit, subscribe])
+
+  // Auto-connect when match starts and local stream is ready
+  useEffect(() => {
+    if (!autoConnect || !matchId || !socketConnected) {
+      console.log('[WebRTC] Auto-connect skipped:', { autoConnect, matchId, socketConnected })
+      return
+    }
+    if (participants.length === 0) {
+      console.log('[WebRTC] Auto-connect skipped: no participants')
+      return
+    }
+
+    // Wait for media stream to be ready
+    const attemptConnection = async () => {
+      console.log('[WebRTC] Attempting auto-connect, localStream:', !!localStreamRef.current)
+
+      // Initialize media if not already done
+      if (!localStreamRef.current) {
+        console.log('[WebRTC] Initializing media before auto-connect...')
+        await initializeMedia()
+      }
+
+      if (!localStreamRef.current) {
+        console.error('[WebRTC] Failed to initialize media for auto-connect')
+        return
+      }
+
+      console.log('[WebRTC] Auto-connecting to', participants.length, 'participants')
+      await connectToAll()
+    }
+
+    // Wait a moment for all participants to be ready
+    const timer = setTimeout(attemptConnection, 1500)
+
+    return () => clearTimeout(timer)
+  }, [autoConnect, matchId, socketConnected, participants.length, initializeMedia, connectToAll])
+
+  // Initialize media when hook mounts if in a match
+  useEffect(() => {
+    if (matchId && !localStreamRef.current) {
+      initializeMedia()
+    }
+  }, [matchId, initializeMedia])
 
   // Cleanup on unmount
   useEffect(() => {
@@ -265,17 +968,38 @@ export function useWebRTC(): UseWebRTCReturn {
     }
   }, [disconnectAll])
 
+  // Periodically monitor connection quality
+  useEffect(() => {
+    const interval = setInterval(() => {
+      peersRef.current.forEach((peer) => {
+        if (peer.isConnected) {
+          monitorConnectionQuality(peer.connection)
+        }
+      })
+    }, 5000)
+
+    return () => clearInterval(interval)
+  }, [monitorConnectionQuality])
+
   return {
-    peers,
+    peers: peersRef.current,
     localStream,
+    remoteStreams,
     isConnecting,
+    connectionQuality,
     error,
     initializeMedia,
     connectToPeer,
+    connectToAll,
     disconnectFromPeer,
     disconnectAll,
-    addLocalTrack,
-    removeLocalTrack,
+    toggleAudio,
+    toggleVideo,
+    replaceTrack,
+    startScreenShare,
+    stopScreenShare,
+    sendMessage,
+    broadcastMessage,
   }
 }
 
