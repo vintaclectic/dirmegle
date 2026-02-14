@@ -85,6 +85,30 @@ module.exports = {
       env: {
         NODE_ENV: 'development'
       }
+    },
+    {
+      name: 'dirmegle-charactoid',
+      cwd: './packages/testbot',
+      script: isWindows ? 'npm.cmd' : 'npm',
+      args: 'run dev',
+      interpreter: 'none',
+      instances: 1,
+      exec_mode: 'fork',
+      autorestart: true,
+      max_restarts: 10,
+      min_uptime: '10s',
+      watch: false,
+      max_memory_restart: '500M',
+      error_file: './logs/charactoid-error.log',
+      out_file: './logs/charactoid-out.log',
+      merge_logs: true,
+      time: true,
+      env: {
+        NODE_ENV: 'development',
+        BOT_COUNT: '3',
+        TTS_ENABLED: 'true',
+        VIDEO_MODE: 'canvas'
+      }
     }
   ]
 };

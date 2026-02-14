@@ -1,0 +1,408 @@
+/**
+ * CharactoidBot - AI-powered human-like bot for Dirmegle
+ *
+ * Full lifecycle: Auth → Socket → Queue → Match → WebRTC + AI Chat → Rejoin Queue
+ */
+
+import { io, Socket } from 'socket.io-client'
+import type { AppConfig, BotConfig, PersonaConfig } from './BotConfig.js'
+import { getRandomPersona } from '../ai/PersonaManager.js'
+import { ConversationEngine } from '../ai/ConversationEngine.js'
+import { TTSEngine } from '../ai/TTSEngine.js'
+import { VideoSource } from '../webrtc/VideoSource.js'
+import { AudioSource } from '../webrtc/AudioSource.js'
+import { WebRTCHandler } from '../webrtc/WebRTCHandler.js'
+
+type WrtcModule = typeof import('@roamhq/wrtc')
+
+/** Generate a human-looking username that blends in with real users */
+function generateHumanUsername(persona: PersonaConfig, id: number): string {
+  const suffixes = ['_x', '', '_v', '_0', '_ii']
+  const suffix = suffixes[id % suffixes.length]
+  const num = 90 + Math.floor(Math.random() * 10) + id
+  return `${persona.name.toLowerCase()}${suffix}${num}`
+}
+
+/** Generate a realistic-looking email for account registration */
+function generateEmail(username: string, id: number): string {
+  const domains = ['gmail.com', 'outlook.com', 'yahoo.com', 'proton.me', 'icloud.com']
+  return `${username}${id}@${domains[id % domains.length]}`
+}
+
+export class CharactoidBot {
+  private socket: Socket | null = null
+  private config: BotConfig
+  private appConfig: AppConfig
+  private wrtc: WrtcModule
+
+  // WebRTC
+  private videoSource: VideoSource | null = null
+  private audioSource: AudioSource | null = null
+  private webrtcHandler: WebRTCHandler | null = null
+
+  // AI
+  private conversationEngine: ConversationEngine
+  private ttsEngine: TTSEngine
+
+  // State
+  private isInQueue = false
+  private currentMatchId: string | null = null
+  private matchedUserId: string | null = null
+  private openerTimeout: ReturnType<typeof setTimeout> | null = null
+  private ttsInProgress = false
+
+  private get label(): string {
+    return `Bot:${this.config.persona.name}#${this.config.id}`
+  }
+
+  constructor(id: number, appConfig: AppConfig, wrtc: WrtcModule) {
+    const persona = getRandomPersona()
+    this.config = {
+      id,
+      username: generateHumanUsername(persona, id),
+      token: null,
+      userId: null,
+      persona,
+    }
+    this.appConfig = appConfig
+    this.wrtc = wrtc
+
+    this.conversationEngine = new ConversationEngine(persona, appConfig.openaiApiKey)
+    this.ttsEngine = new TTSEngine(appConfig.openaiApiKey, persona.ttsVoice, appConfig.ttsEnabled)
+  }
+
+  async start(): Promise<void> {
+    console.log(`[${this.label}] Starting with persona: ${this.config.persona.name} (${this.config.persona.personality.slice(0, 50)}...)`)
+
+    await this.authenticate()
+    if (!this.config.token) {
+      console.error(`[${this.label}] Failed to authenticate`)
+      return
+    }
+
+    this.connect()
+  }
+
+  private async authenticate(): Promise<void> {
+    const email = generateEmail(this.config.username, this.config.id)
+    const password = `Xk9$mP${this.config.id}qR7vL2!`
+
+    try {
+      // Try login first
+      const loginRes = await fetch(`${this.appConfig.apiUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      })
+      const loginData = await loginRes.json()
+
+      if (loginData.success) {
+        this.config.token = loginData.data.token
+        this.config.userId = loginData.data.user?.id || null
+        console.log(`[${this.label}] Logged in`)
+        return
+      }
+
+      // Register with the human-like username
+      const registerRes = await fetch(`${this.appConfig.apiUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: this.config.username,
+          email,
+          password,
+        }),
+      })
+      const registerData = await registerRes.json()
+
+      if (registerData.success) {
+        this.config.token = registerData.data.token
+        this.config.userId = registerData.data.user?.id || null
+        console.log(`[${this.label}] Registered and logged in`)
+      } else {
+        console.error(`[${this.label}] Auth failed:`, registerData.error)
+      }
+    } catch (error) {
+      console.error(`[${this.label}] Auth error:`, error)
+    }
+  }
+
+  private connect(): void {
+    console.log(`[${this.label}] Connecting to ${this.appConfig.signalingUrl}...`)
+
+    this.socket = io(this.appConfig.signalingUrl, {
+      auth: { token: this.config.token },
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+    })
+
+    this.socket.on('connect', () => {
+      console.log(`[${this.label}] Connected to signaling server`)
+      this.joinQueue()
+    })
+
+    this.socket.on('disconnect', (reason) => {
+      console.log(`[${this.label}] Disconnected: ${reason}`)
+      this.isInQueue = false
+      this.cleanupMatch()
+    })
+
+    this.socket.on('connect_error', (error) => {
+      console.error(`[${this.label}] Connection error:`, error.message)
+    })
+
+    // Matchmaking events
+    this.socket.on('matchmaking:searching', (data: any) => {
+      console.log(`[${this.label}] In queue - Position: ${data.queuePosition}`)
+    })
+
+    this.socket.on('matchmaking:error', (data: any) => {
+      console.error(`[${this.label}] Matchmaking error: ${data.code} - ${data.message}`)
+      // Retry joining queue after error
+      this.isInQueue = false
+      setTimeout(() => this.joinQueue(), 3000)
+    })
+
+    this.socket.on('matchmaking:found', (data: any) => {
+      console.log(`[${this.label}] Match found! matchId=${data.matchId}`)
+      this.isInQueue = false
+    })
+
+    this.socket.on('match:joined', (match: any) => {
+      console.log(`[${this.label}] Joined match: ${match.id}`)
+      this.currentMatchId = match.id
+
+      // Extract the other participant's userId
+      if (match.participants) {
+        for (const p of match.participants) {
+          const pid = p.odificuserId || p.id
+          if (pid !== this.config.userId) {
+            this.matchedUserId = pid
+            console.log(`[${this.label}] Matched with user: ${pid}`)
+            break
+          }
+        }
+      }
+
+      // Initialize WebRTC components for this match
+      this.initializeWebRTC()
+    })
+
+    this.socket.on('match:ended', (data: any) => {
+      console.log(`[${this.label}] Match ended:`, data?.reason || 'unknown')
+      this.cleanupMatch()
+      setTimeout(() => this.joinQueue(), 2000)
+    })
+
+    this.socket.on('match:participant_left', (data: any) => {
+      console.log(`[${this.label}] Participant left: ${data?.odificuserId}`)
+      this.cleanupMatch()
+      setTimeout(() => this.joinQueue(), 2000)
+    })
+
+    // WebRTC signaling
+    this.socket.on('webrtc:offer', async (data: { fromUserId: string; sdp: RTCSessionDescriptionInit }) => {
+      console.log(`[${this.label}] Received WebRTC offer from ${data.fromUserId}`)
+      this.matchedUserId = data.fromUserId
+
+      if (!this.webrtcHandler) {
+        this.initializeWebRTC()
+      }
+
+      try {
+        const answer = await this.webrtcHandler!.handleOffer(data.sdp)
+        this.socket!.emit('webrtc:answer', {
+          targetUserId: data.fromUserId,
+          sdp: answer,
+        })
+        console.log(`[${this.label}] Sent WebRTC answer`)
+      } catch (error) {
+        console.error(`[${this.label}] Error handling offer:`, error)
+      }
+    })
+
+    this.socket.on('webrtc:ice-candidate', async (data: { fromUserId: string; candidate: RTCIceCandidateInit }) => {
+      if (this.webrtcHandler) {
+        await this.webrtcHandler.addIceCandidate(data.candidate)
+      }
+    })
+
+    // Socket error
+    this.socket.on('error', (error: any) => {
+      console.error(`[${this.label}] Socket error:`, error)
+    })
+  }
+
+  private initializeWebRTC(): void {
+    // Clean up existing
+    this.videoSource?.stop()
+    this.audioSource?.stop()
+    this.webrtcHandler?.close()
+
+    const { nonstandard } = this.wrtc
+
+    // Create video and audio sources
+    this.videoSource = new VideoSource(
+      nonstandard as any,
+      this.config.persona.avatarColor,
+      this.config.persona.name,
+    )
+    this.audioSource = new AudioSource(nonstandard as any)
+
+    // Start pumping frames and audio
+    this.videoSource.start()
+    this.audioSource.start()
+
+    // Create WebRTC handler
+    this.webrtcHandler = new WebRTCHandler(
+      this.wrtc,
+      this.videoSource,
+      this.audioSource,
+      {
+        onIceCandidate: (candidate) => {
+          if (this.socket && this.matchedUserId) {
+            this.socket.emit('webrtc:ice-candidate', {
+              targetUserId: this.matchedUserId,
+              candidate,
+            })
+          }
+        },
+        onDataChannelMessage: (data) => this.handleDataChannelMessage(data),
+        onDataChannelOpen: () => this.onDataChannelReady(),
+        onDataChannelClose: () => {
+          console.log(`[${this.label}] Data channel closed`)
+        },
+        onConnectionStateChange: (state) => {
+          if (state === 'connected') {
+            console.log(`[${this.label}] WebRTC connected!`)
+          } else if (state === 'failed' || state === 'disconnected') {
+            console.log(`[${this.label}] WebRTC ${state}`)
+          }
+        },
+      },
+      this.label,
+    )
+  }
+
+  private onDataChannelReady(): void {
+    console.log(`[${this.label}] Data channel ready - scheduling opener`)
+
+    // Send opening message after 3-6 seconds
+    const delay = 3000 + Math.random() * 3000
+    this.openerTimeout = setTimeout(async () => {
+      const opener = this.conversationEngine.generateOpener()
+      this.sendChat(opener)
+      await this.speakText(opener)
+    }, delay)
+  }
+
+  private async handleDataChannelMessage(data: any): Promise<void> {
+    if (data.type === 'chat' || data.type === 'chat:encrypted') {
+      const content = data.content || data.text || ''
+      if (!content) return
+
+      console.log(`[${this.label}] Received chat: "${content.slice(0, 50)}"`)
+
+      // Simulate thinking delay
+      const delay = ConversationEngine.getResponseDelay()
+      await new Promise(resolve => setTimeout(resolve, delay))
+
+      // Generate AI response
+      const response = await this.conversationEngine.respond(content)
+      console.log(`[${this.label}] Responding: "${response.slice(0, 50)}"`)
+
+      // Send text response immediately
+      this.sendChat(response)
+
+      // Generate and play TTS (async, non-blocking)
+      this.speakText(response)
+    }
+  }
+
+  private sendChat(content: string): void {
+    if (!this.webrtcHandler?.isDataChannelOpen()) return
+
+    this.webrtcHandler.sendDataChannelMessage({
+      type: 'chat',
+      content,
+      senderId: this.config.userId || this.config.username,
+      senderName: this.config.persona.name,
+      timestamp: Date.now(),
+    })
+  }
+
+  private async speakText(text: string): Promise<void> {
+    if (this.ttsInProgress) return
+    this.ttsInProgress = true
+
+    try {
+      const chunks = await this.ttsEngine.textToSpeechPCM(text)
+      if (chunks.length > 0 && this.audioSource && this.videoSource) {
+        this.videoSource.isSpeaking = true
+        this.audioSource.enqueueTTSAudio(chunks)
+
+        // Wait for audio to finish playing, then stop mouth animation
+        const durationMs = chunks.length * 10
+        setTimeout(() => {
+          if (this.videoSource) {
+            this.videoSource.isSpeaking = false
+          }
+        }, durationMs)
+      }
+    } catch (error) {
+      console.error(`[${this.label}] TTS error:`, error)
+    } finally {
+      this.ttsInProgress = false
+    }
+  }
+
+  private joinQueue(): void {
+    if (this.isInQueue || !this.socket?.connected) return
+
+    console.log(`[${this.label}] Joining matchmaking queue...`)
+
+    this.socket.emit('matchmaking:join', {
+      mode: 'solo',
+      interests: this.config.persona.interests.slice(0, 3),
+      vibe: 'casual',
+    })
+
+    this.isInQueue = true
+  }
+
+  private cleanupMatch(): void {
+    if (this.openerTimeout) {
+      clearTimeout(this.openerTimeout)
+      this.openerTimeout = null
+    }
+
+    this.videoSource?.stop()
+    this.audioSource?.stop()
+    this.webrtcHandler?.close()
+
+    this.videoSource = null
+    this.audioSource = null
+    this.webrtcHandler = null
+    this.currentMatchId = null
+    this.matchedUserId = null
+    this.ttsInProgress = false
+
+    // Reset conversation for next match
+    this.conversationEngine.reset()
+  }
+
+  stop(): void {
+    console.log(`[${this.label}] Stopping...`)
+    this.cleanupMatch()
+
+    if (this.socket) {
+      this.socket.emit('matchmaking:leave')
+      this.socket.disconnect()
+      this.socket = null
+    }
+
+    this.isInQueue = false
+  }
+}
