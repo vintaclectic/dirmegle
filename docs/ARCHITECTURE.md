@@ -62,6 +62,7 @@ Dirmegle is a next-generation social discovery platform that connects users thro
 | `/packages/workers` | Background Jobs (BullMQ) | - |
 | `/packages/shared` | Shared Types & Utils | - |
 | `/packages/mobile` | Capacitor Mobile App (Android/iOS) | 5174 (dev) |
+| `/packages/testbot` | Charactoid Bot System (AI matchmaking bots) | - |
 | `/packages/desktop` | Electron Desktop App | - |
 | `/packages/extension` | Browser Extension | - |
 
@@ -177,3 +178,33 @@ Client                         API Server                    SQLite
 5. **Password Hashing** - SHA-256 + salt with timing-safe comparison
 
 See [SECURITY.md](SECURITY.md) for full DTS||PES documentation.
+
+## Charactoid Bot System
+
+The testbot package contains AI-powered bots that persistently sit in the matchmaking queue, providing immediate match availability for testing and early-launch scenarios.
+
+### Bot Architecture
+
+```
+CharactoidBot
+  ├── Socket.IO (auth, matchmaking, signaling relay)
+  ├── WebRTCHandler (@roamhq/wrtc)
+  │     ├── RTCPeerConnection (answerer pattern)
+  │     ├── VideoSource → canvas animated avatar → RTCVideoSource → video track
+  │     ├── AudioSource → silence/TTS PCM → RTCAudioSource → audio track
+  │     └── DataChannel → chat messages (send/receive)
+  └── AI Engine
+        ├── ConversationEngine → OpenAI ChatGPT API (gpt-4o-mini)
+        ├── PersonaManager → randomized bot personalities
+        └── TTSEngine → OpenAI TTS API → PCM audio chunks
+```
+
+### Bot Lifecycle
+
+1. **Auth** → Registers/logs in with human-like credentials
+2. **Socket** → Connects to signaling server with JWT
+3. **Queue** → Joins matchmaking queue with persona interests
+4. **Match** → Receives match, initializes WebRTC components
+5. **WebRTC** → Answers offer, sends video+audio tracks, opens data channel
+6. **Chat** → Auto-opens conversation, responds via ChatGPT + TTS
+7. **Rejoin** → After match ends, re-enters queue after 2s delay

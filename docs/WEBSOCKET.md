@@ -25,7 +25,15 @@ const socket = io('http://localhost:4501', {
 | `match:ready` | - | Signal ready state |
 | `match:skip` | - | Skip current match |
 
-#### WebRTC Signaling
+#### WebRTC Signaling (Modern)
+
+| Event | Payload | Description |
+|-------|---------|-------------|
+| `webrtc:offer` | `{ targetUserId, sdp }` | Send SDP offer to target user |
+| `webrtc:answer` | `{ targetUserId, sdp }` | Send SDP answer to target user |
+| `webrtc:ice-candidate` | `{ targetUserId, candidate }` | Send ICE candidate to target user |
+
+#### WebRTC Signaling (Legacy)
 
 | Event | Payload | Description |
 |-------|---------|-------------|
@@ -66,7 +74,15 @@ const socket = io('http://localhost:4501', {
 | `match:ended` | `{ summary }` | Match ended summary |
 | `match:participant_left` | `{ participantId }` | Participant left |
 
-#### WebRTC Signaling
+#### WebRTC Signaling (Modern)
+
+| Event | Payload | Description |
+|-------|---------|-------------|
+| `webrtc:offer` | `{ fromUserId, sdp }` | Receive SDP offer from peer |
+| `webrtc:answer` | `{ fromUserId, sdp }` | Receive SDP answer from peer |
+| `webrtc:ice-candidate` | `{ fromUserId, candidate }` | Receive ICE candidate from peer |
+
+#### WebRTC Signaling (Legacy)
 
 | Event | Payload | Description |
 |-------|---------|-------------|

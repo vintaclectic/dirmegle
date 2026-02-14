@@ -47,6 +47,16 @@ DATABASE_PATH=/path/to/dirmegle.db
 NODE_ENV=production
 ```
 
+### Charactoid Bots (packages/testbot/.env)
+```env
+SIGNALING_URL=http://localhost:4501
+API_URL=http://localhost:4500
+OPENAI_API_KEY=sk-...
+BOT_COUNT=3
+TTS_ENABLED=true
+VIDEO_MODE=canvas
+```
+
 ## PM2 Configuration
 
 ### ecosystem.config.cjs
@@ -81,6 +91,19 @@ module.exports = {
       instances: 2,
       env_production: {
         NODE_ENV: 'production'
+      }
+    },
+    {
+      name: 'dirmegle-charactoid',
+      script: 'npm',
+      args: 'run dev',
+      cwd: './packages/testbot',
+      instances: 1,
+      env_production: {
+        NODE_ENV: 'development',
+        BOT_COUNT: 3,
+        TTS_ENABLED: 'true',
+        VIDEO_MODE: 'canvas'
       }
     }
   ]

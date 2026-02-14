@@ -62,6 +62,7 @@ packages/
 ├── signaling/   # WebRTC signaling server (port 4501)
 ├── frontend/    # React SPA (port 4502)
 ├── workers/     # Background job workers
+├── testbot/     # Charactoid AI bot system (matchmaking bots)
 ├── mobile/      # Capacitor mobile app (Android/iOS)
 ├── desktop/     # Electron desktop app
 └── extension/   # Browser extension
