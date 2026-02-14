@@ -4,6 +4,7 @@ import { ArrowLeft, LogIn } from 'lucide-react'
 import { Logo } from '@/components/ui/Logo'
 import { useAuthStore } from '@/stores/authStore'
 import { useAuthModal } from '@/components/auth'
+import { SEO, getBreadcrumbSchema } from '@/components/SEO'
 
 export function Privacy() {
   const navigate = useNavigate()
@@ -13,6 +14,17 @@ export function Privacy() {
 
   return (
     <div className="min-h-screen bg-dark-950">
+      <SEO
+        title="Privacy Policy"
+        description="Dirmegle Privacy Policy. Learn how we collect, use, and protect your data. Peer-to-peer video streams, GDPR compliance, data rights, and cookie policy for our random video chat platform."
+        canonicalUrl="/privacy"
+        keywords="dirmegle privacy policy, dirmegle privacy, video chat privacy, random chat data protection, dirmegle data collection"
+        jsonLd={getBreadcrumbSchema([
+          { name: 'Home', url: '/' },
+          { name: 'Privacy Policy', url: '/privacy' },
+        ])}
+      />
+
       {/* Header */}
       <header className="border-b border-dark-800 sticky top-0 bg-dark-950/80 backdrop-blur-xl z-10">
         <div className="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between">

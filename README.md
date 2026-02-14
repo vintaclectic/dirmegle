@@ -24,6 +24,7 @@ Dirmegle is a modern, feature-rich social discovery platform that reimagines ran
 - **Appearance Themes** - Customizable UI themes with dark mode
 - **Safety First** - 18+ verification, community guidelines, and reporting system
 - **Cross-Platform** - Web, Mobile (Capacitor), Desktop (Electron), Browser Extension
+- **SEO Optimized** - Structured data (JSON-LD), dynamic meta tags, sitemap, robots.txt, noscript fallback
 
 ## Tech Stack
 
@@ -43,6 +44,7 @@ Dirmegle is a modern, feature-rich social discovery platform that reimagines ran
 - **Framer Motion** - Animations
 - **Zustand** - State management (with persist middleware)
 - **libsodium-wrappers** - NaCl cryptography (E2EE)
+- **react-helmet-async** - Per-route dynamic meta tags and structured data
 
 ### Security (DTS||PES)
 - **libsodium** - Curve25519 ECDH, XSalsa20-Poly1305
@@ -176,13 +178,13 @@ VITE_SOCKET_URL=http://localhost:4501
 - [Architecture](docs/ARCHITECTURE.md) - System design and data flow
 - [Security](docs/SECURITY.md) - DTS||PES encryption system
 - [API Reference](docs/API.md) - REST endpoint documentation
-- [Frontend](docs/FRONTEND.md) - React components and state management
+- [Frontend](docs/FRONTEND.md) - React components, state management, and SEO
 - [WebSocket](docs/WEBSOCKET.md) - Real-time event reference
 - [Database](docs/DATABASE.md) - Schema and configuration
 - [Gamification](docs/GAMIFICATION.md) - Karma, tiers, and achievements
 - [Authentication](docs/AUTHENTICATION.md) - Auth flows and JWT
 - [Notifications](docs/NOTIFICATIONS.md) - Notification system
-- [Deployment](docs/DEPLOYMENT.md) - PM2 and infrastructure
+- [Deployment](docs/DEPLOYMENT.md) - PM2, Docker, nginx, and SEO infrastructure
 
 ## Legal
 

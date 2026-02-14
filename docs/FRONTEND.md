@@ -16,12 +16,14 @@ The frontend is a React 18 single-page application built with TypeScript, Vite, 
 | Zustand | State Management |
 | Socket.IO Client | Real-time Communication |
 | Lucide React | Icons |
+| react-helmet-async | Dynamic per-route meta tags & structured data |
 
 ## Project Structure
 
 ```
 packages/frontend/src/
 ├── components/
+│   ├── SEO.tsx       # SEO component with structured data generators (JSON-LD)
 │   ├── ui/           # Base UI components (Button, Card, Avatar, Badge, etc.)
 │   ├── auth/         # Auth flow components
 │   ├── lobby/        # Lobby page components (MatchmakingStatus, OnlineUsersCounter)
@@ -205,17 +207,89 @@ const {
 
 | Route | Component | Description |
 |-------|-----------|-------------|
-| `/` | Landing | Homepage |
-| `/auth` | Auth | Login/Register |
-| `/auth/callback` | AuthCallback | OAuth callback |
-| `/lobby` | Lobby | Main lobby |
-| `/match` | Match | Video chat |
-| `/profile` | Profile | User profile |
-| `/profile/edit` | EditProfile | Edit profile |
-| `/tutorial` | Tutorial | Onboarding |
-| `/guidelines` | Guidelines | Community rules |
-| `/privacy` | Privacy | Privacy policy |
-| `/terms` | Terms | Terms of service |
+| `/` | Landing | Homepage | SEO: dynamic meta, 5 JSON-LD schemas |
+| `/auth` | Auth | Login/Register | noindex |
+| `/auth/callback` | AuthCallback | OAuth callback | noindex |
+| `/lobby` | Lobby | Main lobby | noindex (authenticated) |
+| `/match` | Match | Video chat | noindex (authenticated) |
+| `/profile` | Profile | User profile | noindex (authenticated) |
+| `/profile/edit` | EditProfile | Edit profile | noindex (authenticated) |
+| `/tutorial` | Tutorial | Onboarding | SEO: HowTo, FAQ, breadcrumb schemas |
+| `/guidelines` | Guidelines | Community rules | SEO: breadcrumb schema |
+| `/privacy` | Privacy | Privacy policy | SEO: breadcrumb schema |
+| `/terms` | Terms | Terms of service | SEO: breadcrumb schema |
+
+## SEO & Meta Tags
+
+### Overview
+
+The frontend uses `react-helmet-async` with a `HelmetProvider` wrapping the app in `main.tsx`. Each public page includes a `<SEO>` component that sets per-route meta tags and structured data.
+
+### SEO Component (`src/components/SEO.tsx`)
+
+```tsx
+import { SEO, getBreadcrumbSchema, getFAQSchema } from '@/components/SEO'
+
+// In any page component:
+<SEO
+  title="Page Title"
+  description="Page description for search engines"
+  canonicalUrl="/page-path"
+  keywords="keyword1, keyword2"
+  jsonLd={getBreadcrumbSchema([
+    { name: 'Home', url: '/' },
+    { name: 'Current Page', url: '/page-path' },
+  ])}
+/>
+```
+
+### SEO Props
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `title` | `string` | Site default | Page title (appended with ` \| Dirmegle`) |
+| `description` | `string` | Site default | Meta description |
+| `keywords` | `string` | Site default | Meta keywords |
+| `canonicalUrl` | `string` | - | Canonical URL path (prepended with site URL) |
+| `ogType` | `string` | `'website'` | OpenGraph type |
+| `ogImage` | `string` | Splash image | OpenGraph image URL |
+| `ogImageAlt` | `string` | Default alt | Image alt text |
+| `noindex` | `boolean` | `false` | Prevent search engine indexing |
+| `jsonLd` | `object \| object[]` | - | JSON-LD structured data |
+
+### Structured Data Generators
+
+| Function | Schema Type | Purpose |
+|----------|-------------|---------|
+| `getOrganizationSchema()` | Organization | Google Knowledge Graph |
+| `getWebSiteSchema()` | WebSite | Sitelinks search box |
+| `getWebApplicationSchema()` | WebApplication | App display with ratings |
+| `getSoftwareApplicationSchema()` | SoftwareApplication | App store display |
+| `getFAQSchema(faqs)` | FAQPage | "People Also Ask" boxes |
+| `getBreadcrumbSchema(items)` | BreadcrumbList | Breadcrumb navigation |
+| `getHowToSchema()` | HowTo | Step-by-step snippets |
+
+### Static SEO Files (`public/`)
+
+| File | Purpose |
+|------|---------|
+| `robots.txt` | Crawler directives - allows public pages, blocks authenticated routes |
+| `sitemap.xml` | XML sitemap with all public URLs, priorities, and image sitemaps |
+| `manifest.json` | PWA manifest with SEO-optimized description and shortcuts |
+
+### Noscript Fallback
+
+The `index.html` includes a `<noscript>` block with full crawlable HTML content (headings, feature lists, internal links) so search engines that don't execute JavaScript still index rich content.
+
+### JSON-LD in index.html
+
+Six structured data schemas are embedded directly in `index.html`:
+1. **Organization** - Brand info for Knowledge Graph
+2. **WebSite** - Site name, search action for sitelinks
+3. **WebApplication** - App category, features, aggregate rating (4.9/5)
+4. **SoftwareApplication** - App store-like listing
+5. **FAQPage** - 8 questions targeting "People Also Ask"
+6. **HowTo** - Step-by-step guide for video chatting
 
 ## Styling
 

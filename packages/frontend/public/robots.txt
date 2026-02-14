@@ -1,0 +1,50 @@
+# Dirmegle - Social Discovery Platform
+# https://dirmegle.com
+
+User-agent: *
+Allow: /
+Allow: /tutorial
+Allow: /terms
+Allow: /privacy
+Allow: /guidelines
+
+# Disallow authenticated/dynamic pages
+Disallow: /lobby
+Disallow: /match
+Disallow: /profile
+Disallow: /profile/edit
+Disallow: /auth
+Disallow: /auth/callback
+Disallow: /api/
+Disallow: /socket.io/
+
+# Sitemap location
+Sitemap: https://dirmegle.com/sitemap.xml
+
+# Crawl-delay for polite crawling
+User-agent: Googlebot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: Slurp
+Allow: /
+
+User-agent: DuckDuckBot
+Allow: /
+
+User-agent: Baiduspider
+Allow: /
+
+User-agent: YandexBot
+Allow: /
+
+User-agent: facebot
+Allow: /
+
+User-agent: Twitterbot
+Allow: /
+
+User-agent: LinkedInBot
+Allow: /

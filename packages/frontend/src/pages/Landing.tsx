@@ -17,6 +17,7 @@ import {
 import { Button } from '@/components/ui/Button'
 import { Logo, LogoIcon } from '@/components/ui/Logo'
 import { ContactModal } from '@/components/ContactModal'
+import { SEO, getOrganizationSchema, getWebSiteSchema, getWebApplicationSchema, getFAQSchema, getHowToSchema } from '@/components/SEO'
 
 // Lazy load heavy effects - defer until after initial paint
 const LazyEffects = ({ children }: { children: React.ReactNode }) => {
@@ -61,6 +62,25 @@ export function Landing() {
 
   return (
     <div className="min-h-screen bg-dark-950 overflow-hidden">
+      <SEO
+        title="Free Random Video Chat | Best Omegle Alternative 2025"
+        description="Dirmegle is the #1 free random video chat platform and best Omegle alternative. Meet strangers, make friends, play games, and connect with people worldwide. Smart matching, 50K+ active users, built-in games, and a karma system."
+        canonicalUrl="/"
+        keywords="random video chat, omegle alternative, video chat with strangers, free video chat, meet new people online, random chat, stranger chat, chat roulette alternative, omegle replacement, talk to strangers, online video chat, dirmegle, best omegle alternative 2025, omegle shut down alternative, random stranger video chat, webcam chat, free random chat"
+        jsonLd={[
+          getOrganizationSchema(),
+          getWebSiteSchema(),
+          getWebApplicationSchema(),
+          getFAQSchema([
+            { question: 'What is Dirmegle?', answer: 'Dirmegle is a free random video chat platform that connects you with strangers worldwide. It is the best modern alternative to Omegle, featuring smart interest-based matching, built-in mini games, a karma reputation system, and multiple chat modes.' },
+            { question: 'Is Dirmegle free?', answer: 'Yes, Dirmegle is completely free. All core features including video chat, text messaging, interest matching, and mini games are available at no cost.' },
+            { question: 'Is Dirmegle safe?', answer: 'Dirmegle prioritizes user safety with a karma-based reputation system, community moderation, reporting and blocking features. Users must be 18+. Video streams are peer-to-peer and not recorded.' },
+            { question: 'What is the best Omegle alternative?', answer: 'Dirmegle is the best Omegle alternative with smart matching, built-in games, karma reputation, multiple match modes, and a safer community experience.' },
+          ]),
+          getHowToSchema(),
+        ]}
+      />
+
       {/* Animated background with luxury feel - deferred for faster initial paint */}
       <div className="fixed inset-0 pointer-events-none">
         {/* Grid pattern with gold tint - lightweight, renders immediately */}
@@ -140,17 +160,17 @@ export function Landing() {
 
               {/* Headline with gold gradient */}
               <h1 className="text-5xl lg:text-7xl font-display font-bold mb-6 leading-tight">
-                <span className="text-white">Meet Your</span>
+                <span className="text-white">Free Random</span>
                 <br />
                 <span className="bg-gradient-to-r from-gold-300 via-gold-400 to-gold-500 bg-clip-text text-transparent animate-gradient-x bg-[length:200%_auto]">
-                  Perfect Vibe
+                  Video Chat
                 </span>
               </h1>
 
               {/* Subheadline */}
               <p className="text-xl text-dark-300 mb-8 max-w-lg">
-                Connect with strangers who share your interests, mood, and energy.
-                Video chat, play games, and build real connections.
+                The best Omegle alternative. Meet strangers, play games, and build real connections through video chat.
+                Smart matching connects you with people who share your vibe.
               </p>
 
               {/* CTA buttons with gold styling */}
@@ -294,14 +314,14 @@ export function Landing() {
             className="text-center mb-16"
           >
             <h2 className="text-4xl lg:text-5xl font-display font-bold mb-4">
-              <span className="text-white">Why </span>
+              <span className="text-white">Why Choose </span>
               <span className="bg-gradient-to-r from-gold-300 via-gold-400 to-gold-500 bg-clip-text text-transparent">
                 Dirmegle
               </span>
               <span className="text-white">?</span>
             </h2>
             <p className="text-xl text-dark-400 max-w-2xl mx-auto">
-              We've reimagined random video chat for the modern age
+              The best Omegle alternative - random video chat reimagined for 2025
             </p>
           </motion.div>
 
@@ -381,14 +401,13 @@ export function Landing() {
 
             <div className="relative z-10">
               <h2 className="text-4xl lg:text-5xl font-display font-bold text-white mb-4">
-                Ready to Meet Your{' '}
+                Start Video Chatting{' '}
                 <span className="bg-gradient-to-r from-gold-300 via-gold-400 to-gold-500 bg-clip-text text-transparent">
-                  Match
+                  Now
                 </span>
-                ?
               </h2>
               <p className="text-xl text-dark-300 mb-8">
-                Join thousands of people making real connections every day
+                Join 50K+ active users making real connections through random video chat every day
               </p>
               <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
                 <Button
@@ -410,17 +429,18 @@ export function Landing() {
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <LogoIcon size="sm" variant="gold" />
-            <span className="text-dark-400">2025 Dirmegle. All rights reserved.</span>
+            <span className="text-dark-400">&copy; 2025 Dirmegle. All rights reserved.</span>
           </div>
-          <div className="flex items-center gap-6 text-dark-400 text-sm">
-            <button onClick={() => navigate('/privacy')} className="hover:text-gold-300 transition-colors">Privacy</button>
-            <button onClick={() => navigate('/terms')} className="hover:text-gold-300 transition-colors">Terms</button>
-            <button onClick={() => navigate('/guidelines')} className="hover:text-gold-300 transition-colors">Guidelines</button>
+          <nav className="flex items-center gap-6 text-dark-400 text-sm" aria-label="Footer navigation">
+            <a href="/privacy" onClick={(e) => { e.preventDefault(); navigate('/privacy') }} className="hover:text-gold-300 transition-colors">Privacy Policy</a>
+            <a href="/terms" onClick={(e) => { e.preventDefault(); navigate('/terms') }} className="hover:text-gold-300 transition-colors">Terms of Service</a>
+            <a href="/guidelines" onClick={(e) => { e.preventDefault(); navigate('/guidelines') }} className="hover:text-gold-300 transition-colors">Community Guidelines</a>
+            <a href="/tutorial" onClick={(e) => { e.preventDefault(); navigate('/tutorial') }} className="hover:text-gold-300 transition-colors">How It Works</a>
             <button onClick={() => {
               window.scrollTo({ top: 0, behavior: 'smooth' })
               setShowContactModal(true)
             }} className="hover:text-gold-300 transition-colors">Contact</button>
-          </div>
+          </nav>
         </div>
       </footer>
 

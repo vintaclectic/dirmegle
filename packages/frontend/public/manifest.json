@@ -1,12 +1,16 @@
 {
-  "name": "Dirmegle",
+  "name": "Dirmegle - Free Random Video Chat",
   "short_name": "Dirmegle",
-  "description": "Next-gen social discovery platform. Connect with people who share your vibe.",
+  "description": "Free random video chat platform. Meet strangers, make friends, and play games with people worldwide. The best Omegle alternative with smart matching and a karma system.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0a0a0f",
   "theme_color": "#eab308",
   "orientation": "portrait-primary",
+  "id": "/",
+  "scope": "/",
+  "lang": "en-US",
+  "dir": "ltr",
   "icons": [
     {
       "src": "/dirmegle_icon_64.png",
@@ -35,13 +39,14 @@
       "type": "image/png"
     }
   ],
-  "categories": ["social", "games", "entertainment"],
+  "categories": ["social", "games", "entertainment", "communication"],
   "screenshots": [
     {
       "src": "/dirmegle_splash_1920x1080.png",
       "sizes": "1920x1080",
       "type": "image/png",
-      "form_factor": "wide"
+      "form_factor": "wide",
+      "label": "Dirmegle - Random Video Chat with Strangers"
     }
   ],
   "share_target": {
@@ -52,5 +57,21 @@
       "text": "text",
       "url": "url"
     }
-  }
+  },
+  "shortcuts": [
+    {
+      "name": "Start Matching",
+      "short_name": "Match",
+      "url": "/lobby",
+      "description": "Jump into the matchmaking lobby and start video chatting"
+    },
+    {
+      "name": "Tutorial",
+      "short_name": "Tutorial",
+      "url": "/tutorial",
+      "description": "Learn how to use Dirmegle"
+    }
+  ],
+  "related_applications": [],
+  "prefer_related_applications": false
 }

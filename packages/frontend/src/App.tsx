@@ -6,6 +6,7 @@ import { AgeVerificationModal } from '@/components/legal/AgeVerificationModal'
 import { NotificationToastContainer } from '@/components/notifications'
 import { AuthModal, GlobalAuthBanner, useAuthModal } from '@/components/auth'
 import { useThemeStore } from '@/stores/themeStore'
+import { SEO } from '@/components/SEO'
 
 // Lazy load all pages except Landing for faster initial load
 const Auth = lazy(() => import('@/pages/Auth').then(m => ({ default: m.Auth })))
@@ -227,6 +228,11 @@ function App() {
 function NotFound() {
   return (
     <div className="min-h-screen bg-dark-950 flex items-center justify-center">
+      <SEO
+        title="Page Not Found"
+        description="The page you're looking for doesn't exist. Head back to Dirmegle to start random video chatting with strangers."
+        noindex
+      />
       <div className="text-center">
         <motion.h1
           initial={{ opacity: 0, y: 20 }}

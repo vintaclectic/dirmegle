@@ -30,6 +30,7 @@ import { Button } from '@/components/ui/Button'
 import { useAuthStore } from '@/stores/authStore'
 import { useAuthModal } from '@/components/auth'
 import { cn } from '@/lib/utils'
+import { SEO, getBreadcrumbSchema, getHowToSchema, getFAQSchema } from '@/components/SEO'
 
 interface TutorialStep {
   id: string
@@ -473,6 +474,26 @@ export function Tutorial() {
 
   return (
     <div className="min-h-screen bg-dark-950">
+      <SEO
+        title="How to Use Dirmegle - Tutorial & Guide"
+        description="Learn how to use Dirmegle for random video chat. Complete guide to match modes (Solo, Duo, Trio, Party, Arena), mini games (Truth or Dare, 20 Questions), karma system, and tips for meeting new people online."
+        canonicalUrl="/tutorial"
+        keywords="how to use dirmegle, dirmegle tutorial, random video chat guide, omegle alternative guide, video chat tips, how to video chat with strangers, dirmegle match modes, dirmegle games, dirmegle karma system"
+        jsonLd={[
+          getBreadcrumbSchema([
+            { name: 'Home', url: '/' },
+            { name: 'Tutorial', url: '/tutorial' },
+          ]),
+          getHowToSchema(),
+          getFAQSchema([
+            { question: 'How do I start video chatting on Dirmegle?', answer: 'Create a free account, set up your profile with interests, choose a match mode, and click Start Matching. You will be connected with a stranger within seconds.' },
+            { question: 'What match modes does Dirmegle have?', answer: 'Dirmegle offers Solo (1-on-1), Duo (2v2), Trio (3-person), Party (group), Arena (competitive), and Topic-based matching modes.' },
+            { question: 'What games can I play on Dirmegle?', answer: 'You can play Truth or Dare, 20 Questions, Would You Rather, Quick Draw, and Word Chain during video chats to break the ice and earn XP.' },
+            { question: 'How does the Dirmegle karma system work?', answer: 'Earn karma through positive interactions, completing games, and long conversations. Higher karma unlocks exclusive badges, priority matchmaking, and special events.' },
+          ]),
+        ]}
+      />
+
       {/* Background */}
       <div className="fixed inset-0 pointer-events-none">
         <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-primary-500/5 rounded-full blur-[150px]" />

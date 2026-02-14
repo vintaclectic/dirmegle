@@ -4,6 +4,7 @@ import { ArrowLeft, Shield, Heart, AlertTriangle, Ban, MessageCircle, Users, Log
 import { Logo } from '@/components/ui/Logo'
 import { useAuthStore } from '@/stores/authStore'
 import { useAuthModal } from '@/components/auth'
+import { SEO, getBreadcrumbSchema } from '@/components/SEO'
 
 export function Guidelines() {
   const navigate = useNavigate()
@@ -52,6 +53,17 @@ export function Guidelines() {
 
   return (
     <div className="min-h-screen bg-dark-950">
+      <SEO
+        title="Community Guidelines"
+        description="Dirmegle Community Guidelines. Rules for safe and respectful random video chatting. Learn about prohibited behavior, karma and reputation, reporting violations, and enforcement policies."
+        canonicalUrl="/guidelines"
+        keywords="dirmegle community guidelines, dirmegle rules, video chat safety rules, random chat community standards, dirmegle moderation, safe video chat"
+        jsonLd={getBreadcrumbSchema([
+          { name: 'Home', url: '/' },
+          { name: 'Community Guidelines', url: '/guidelines' },
+        ])}
+      />
+
       {/* Header */}
       <header className="border-b border-dark-800 sticky top-0 bg-dark-950/80 backdrop-blur-xl z-10">
         <div className="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between">

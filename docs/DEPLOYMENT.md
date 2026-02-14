@@ -139,17 +139,73 @@ server {
     }
 }
 
-# Frontend (Static)
+# Frontend (Static + SEO optimized)
 server {
     listen 443 ssl http2;
     server_name yourdomain.com;
     root /path/to/packages/frontend/dist;
 
+    # Gzip compression (improves Core Web Vitals)
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 6;
+    gzip_min_length 256;
+    gzip_types text/plain text/css text/xml text/javascript
+               application/javascript application/json application/xml
+               application/rss+xml application/atom+xml image/svg+xml font/woff2;
+
+    # Security headers
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-XSS-Protection "1; mode=block" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=self, microphone=self, geolocation=()" always;
+
+    # Static assets - long cache with immutable
+    location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot|webp|avif)$ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        try_files $uri =404;
+    }
+
+    # SEO files - serve directly
+    location = /robots.txt { expires 1d; try_files $uri =404; }
+    location = /sitemap.xml { expires 1d; add_header Content-Type "application/xml"; try_files $uri =404; }
+    location = /manifest.json { expires 1d; try_files $uri =404; }
+    location = /sw.js { expires -1; add_header Cache-Control "no-cache"; try_files $uri =404; }
+
+    # SPA fallback
     location / {
         try_files $uri $uri/ /index.html;
+        location = /index.html {
+            expires -1;
+            add_header Cache-Control "no-cache, no-store, must-revalidate";
+        }
     }
 }
 ```
+
+### SEO Infrastructure
+
+The frontend Docker image (`packages/frontend/Dockerfile`) includes a production nginx config with:
+- **Gzip compression** for all text-based assets
+- **1-year immutable cache** for hashed static assets (JS, CSS, images, fonts)
+- **No-cache for HTML** so crawlers always get fresh meta tags
+- **Security headers** (X-Frame-Options, CSP, Referrer-Policy)
+- **Direct serving** of `robots.txt`, `sitemap.xml`, `manifest.json`
+
+### SEO Checklist for Deployment
+
+- [ ] Verify `robots.txt` is accessible at `https://yourdomain.com/robots.txt`
+- [ ] Verify `sitemap.xml` is accessible at `https://yourdomain.com/sitemap.xml`
+- [ ] Submit sitemap to [Google Search Console](https://search.google.com/search-console)
+- [ ] Submit sitemap to [Bing Webmaster Tools](https://www.bing.com/webmasters)
+- [ ] Verify structured data with [Google Rich Results Test](https://search.google.com/test/rich-results)
+- [ ] Test OpenGraph tags with [Facebook Sharing Debugger](https://developers.facebook.com/tools/debug/)
+- [ ] Test Twitter Cards with [Twitter Card Validator](https://cards-dev.twitter.com/validator)
+- [ ] Run [Google PageSpeed Insights](https://pagespeed.web.dev/) and aim for 90+ scores
+- [ ] Update sitemap.xml URLs from `dirmegle.com` to your actual domain if different
 
 ## Monitoring
 
