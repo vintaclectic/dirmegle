@@ -30,7 +30,7 @@
     "gamification"
   ],
   "author": "Dirmegle Team",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
     "node": ">=18.0.0"
   },
