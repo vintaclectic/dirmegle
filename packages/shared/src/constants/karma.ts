@@ -10,6 +10,11 @@ export const KARMA_REWARDS: Record<string, number> = {
   streak_bonus: 15, // per consecutive match
   daily_bonus: 100,
   first_match: 200,
+  // Retention layer. streak_day is a placeholder — the real value is resolved
+  // per-day by streakRewardFor(), since it scales with the streak length.
+  streak_day: 100,
+  mutual_connection: 150,
+  reconnect_accepted: 75,
 };
 
 export const KARMA_PENALTIES: Record<string, number> = {

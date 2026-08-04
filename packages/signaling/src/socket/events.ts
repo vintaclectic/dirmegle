@@ -103,6 +103,10 @@ export function registerSocketEvents(
         partyUserIds: request.partyUserIds,
         topicId: request.topicId,
         regionPreference: request.regionPreference,
+        sex: (request as any).sex,
+        countryCode: (request as any).countryCode,
+        preferCountry: (request as any).preferCountry || 'worldwide',
+        preferSex: (request as any).preferSex || 'both',
         queuedAt: Date.now(),
       };
 

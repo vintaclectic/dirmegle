@@ -2,11 +2,15 @@ import { useState, useCallback, useEffect, useRef } from 'react'
 import { useSocket } from './useSocket'
 import { useSocketStore } from '@/stores/socketStore'
 import { useMatchStore, type MatchMode, type Participant } from '@/stores/matchStore'
+import { useUserStore } from '@/stores/userStore'
+import { useAuthStore } from '@/stores/authStore'
 
 export interface MatchmakingOptions {
   mode: MatchMode
   interests?: string[]
   vibe?: string
+  preferCountry?: string
+  preferSex?: 'both' | 'male' | 'female'
 }
 
 export interface QueueStatus {
@@ -38,6 +42,7 @@ export function useMatchmaking(): UseMatchmakingReturn {
     addParticipant,
     removeParticipant,
     setMode,
+    setLocalParticipant,
   } = useMatchStore()
 
   const queueTimeoutRef = useRef<NodeJS.Timeout | null>(null)
@@ -65,12 +70,18 @@ export function useMatchmaking(): UseMatchmakingReturn {
       setMode(options.mode)
       setStatus('queuing')
 
+      const authUser = useAuthStore.getState().user
+
       console.log('[Matchmaking] Emitting matchmaking:join')
       emit('matchmaking:join', {
         mode: options.mode,
         interests: options.interests || [],
         vibe: options.vibe,
-      })
+        sex: authUser?.sex,
+        countryCode: authUser?.countryCode,
+        preferCountry: options.preferCountry || 'worldwide',
+        preferSex: options.preferSex || 'both',
+      } as any)
 
       // Set a timeout for matchmaking
       queueTimeoutRef.current = setTimeout(() => {
@@ -127,6 +138,52 @@ export function useMatchmaking(): UseMatchmakingReturn {
     console.log('[Matchmaking] Force reset completed')
   }, [emit, setStatus, endMatch])
 
+  // Reset queuing state when socket disconnects
+  // This prevents the "Already queuing" guard from blocking re-queue attempts
+  // after a disconnect/reconnect cycle (page refresh, network drop, etc.)
+  useEffect(() => {
+    if (!isConnected) {
+      // Socket disconnected - reset local queuing state
+      if (isQueuing) {
+        console.log('[Matchmaking] Socket disconnected, resetting isQueuing state')
+        setIsQueuing(false)
+        setQueueStatus(null)
+        if (queueTimeoutRef.current) {
+          clearTimeout(queueTimeoutRef.current)
+          queueTimeoutRef.current = null
+        }
+      }
+
+      // Reset matchStore status to idle if it was in a transient state (queuing/matching)
+      // but NOT if connected (active match) or ended (showing results)
+      const currentStatus = useMatchStore.getState().status
+      if (currentStatus === 'queuing' || currentStatus === 'matching') {
+        console.log('[Matchmaking] Socket disconnected, resetting matchStore status from', currentStatus, 'to idle')
+        setStatus('idle')
+      }
+    }
+  }, [isConnected]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Reset queuing state on fresh connection:established (server cleared stale queues)
+  useEffect(() => {
+    if (!isConnected) return
+    const handleEstablished = () => {
+      console.log('[Matchmaking] connection:established — resetting isQueuing')
+      setIsQueuing(false)
+      setQueueStatus(null)
+      if (queueTimeoutRef.current) {
+        clearTimeout(queueTimeoutRef.current)
+        queueTimeoutRef.current = null
+      }
+      const currentStatus = useMatchStore.getState().status
+      if (currentStatus === 'queuing' || currentStatus === 'matching' || currentStatus === 'ended') {
+        setStatus('idle')
+      }
+    }
+    const unsub = subscribe('connection:established', handleEstablished)
+    return unsub
+  }, [isConnected, subscribe, setStatus])
+
   // Handle matchmaking events
   useEffect(() => {
     if (!isConnected) return
@@ -159,8 +216,10 @@ export function useMatchmaking(): UseMatchmakingReturn {
         return
       }
 
+      const myId = useAuthStore.getState().user?.id
+
       // Transform server participant format to frontend format
-      const transformedParticipants: Participant[] = (match.participants || []).map((p: any) => ({
+      const allParticipants: Participant[] = (match.participants || []).map((p: any) => ({
         id: p.id || p.odificuserId,
         odificuserId: p.odificuserId,
         peerId: p.odificuserId, // Use odificuserId as peerId for now
@@ -172,11 +231,17 @@ export function useMatchmaking(): UseMatchmakingReturn {
         isSpeaking: false,
       }))
 
-      console.log('[Matchmaking] Transformed participants:', transformedParticipants)
+      // Separate self from remote participants
+      const localP = allParticipants.find(p => p.odificuserId === myId || p.id === myId) || null
+      const remoteParticipants = allParticipants.filter(p => p.odificuserId !== myId && p.id !== myId)
+
+      console.log('[Matchmaking] Local participant:', localP)
+      console.log('[Matchmaking] Remote participants:', remoteParticipants)
 
       // Short delay for transition animation
       setTimeout(() => {
-        startMatch(match.id, transformedParticipants)
+        if (localP) setLocalParticipant(localP)
+        startMatch(match.id, remoteParticipants)
       }, 500)
     }
 
@@ -191,8 +256,22 @@ export function useMatchmaking(): UseMatchmakingReturn {
     }
 
     // Match ended
-    const handleMatchEnded = (data: { reason: string }) => {
+    const handleMatchEnded = (data: { reason: string; xpEarned?: number; karmaEarned?: number }) => {
       console.log('[Matchmaking] Match ended:', data.reason)
+      // Always reset queuing state so user can queue again immediately
+      setIsQueuing(false)
+      setQueueStatus(null)
+      if (queueTimeoutRef.current) {
+        clearTimeout(queueTimeoutRef.current)
+        queueTimeoutRef.current = null
+      }
+      // Process server-calculated XP/karma if provided
+      if (data.xpEarned && data.xpEarned > 0) {
+        useUserStore.getState().addXP(data.xpEarned)
+      }
+      if (data.karmaEarned && data.karmaEarned > 0) {
+        useUserStore.getState().addKarma(data.karmaEarned)
+      }
       endMatch()
     }
 
@@ -229,6 +308,7 @@ export function useMatchmaking(): UseMatchmakingReturn {
     endMatch,
     addParticipant,
     removeParticipant,
+    setLocalParticipant,
   ])
 
   // Cleanup on unmount

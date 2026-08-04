@@ -53,6 +53,19 @@ export default defineConfig({
   },
   preview: {
     port: 4502,
+    host: '0.0.0.0',
+    strictPort: true,
+    proxy: {
+      '/api': {
+        target: 'http://localhost:4500',
+        changeOrigin: true,
+      },
+      '/socket.io': {
+        target: 'http://localhost:4501',
+        changeOrigin: true,
+        ws: true,
+      },
+    },
   },
   optimizeDeps: {
     include: ['libsodium-wrappers'],

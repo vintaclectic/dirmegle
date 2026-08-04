@@ -83,6 +83,10 @@ export interface QueueEntry {
   partyUserIds?: string[];
   topicId?: string;
   regionPreference?: string;
+  sex?: string; // 'male' | 'female'
+  countryCode?: string; // ISO 3166-1 alpha-2
+  preferCountry?: string; // 'worldwide' | ISO country code
+  preferSex?: string; // 'both' | 'male' | 'female'
   queuedAt: number;
 }
 

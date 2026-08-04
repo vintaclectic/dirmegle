@@ -25,7 +25,11 @@ export type KarmaReason =
   | 'rage_exit'
   | 'toxic_behavior'
   | 'daily_bonus'
-  | 'first_match';
+  | 'first_match'
+  // Retention layer — earned by showing up and by connecting, never bought.
+  | 'streak_day'
+  | 'mutual_connection'
+  | 'reconnect_accepted';
 
 export interface TierDefinition {
   tier: UserTier;

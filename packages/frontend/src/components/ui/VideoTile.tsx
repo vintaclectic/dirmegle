@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState } from 'react'
+import { useRef, useEffect, useState, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Mic,
@@ -56,9 +56,27 @@ export function VideoTile({
   const videoRef = useRef<HTMLVideoElement>(null)
   const [isHovering, setIsHovering] = useState(false)
 
+  // Wire stream to video element and ensure playback starts.
+  // Runs when stream changes OR when the video element mounts (conditional render).
   useEffect(() => {
-    if (videoRef.current && stream) {
-      videoRef.current.srcObject = stream
+    const video = videoRef.current
+    if (!video || !stream) return
+
+    // Only update srcObject if it changed (avoids unnecessary resets)
+    if (video.srcObject !== stream) {
+      video.srcObject = stream
+    }
+
+    // Ensure playback starts (autoPlay alone isn't always reliable)
+    video.play().catch(() => {})
+  }, [stream])
+
+  // Also wire stream when video element first mounts (conditional render timing)
+  const videoCallbackRef = useCallback((el: HTMLVideoElement | null) => {
+    (videoRef as React.MutableRefObject<HTMLVideoElement | null>).current = el
+    if (el && stream) {
+      el.srcObject = stream
+      el.play().catch(() => {})
     }
   }, [stream])
 
@@ -85,7 +103,7 @@ export function VideoTile({
       <div className="absolute inset-0">
         {stream && !isVideoOff ? (
           <video
-            ref={videoRef}
+            ref={videoCallbackRef}
             autoPlay
             playsInline
             muted={isLocal}

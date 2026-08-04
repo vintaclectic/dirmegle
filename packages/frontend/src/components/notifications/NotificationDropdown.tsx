@@ -15,6 +15,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useNotificationStore, NotificationType } from '@/stores/notificationStore'
+import { useAuthStore } from '@/stores/authStore'
 import { useDemoNotifications } from '@/hooks/useNotificationSocket'
 import { cn } from '@/lib/utils'
 
@@ -70,13 +71,15 @@ export function NotificationDropdown() {
     clearAll,
   } = useNotificationStore()
   const { triggerRandomDemo } = useDemoNotifications()
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
 
-  // Fetch notifications on mount and periodically
+  // Fetch notifications on mount and periodically — only when authenticated
   useEffect(() => {
+    if (!isAuthenticated) return
     fetchUnreadCount()
     const interval = setInterval(fetchUnreadCount, 30000) // Every 30s
     return () => clearInterval(interval)
-  }, [fetchUnreadCount])
+  }, [fetchUnreadCount, isAuthenticated])
 
   // Fetch full list when dropdown opens
   useEffect(() => {

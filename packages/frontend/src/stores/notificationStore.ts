@@ -51,6 +51,10 @@ interface NotificationState {
   clearToasts: () => void
 }
 
+// Once an API call returns 401, stop all future notification fetches
+// (avoids console spam when token is expired but still stored)
+let notificationAuthFailed = false
+
 const getAuthToken = (): string => {
   const authData = localStorage.getItem('dirmegle-auth')
   if (!authData) return ''
@@ -71,7 +75,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
 
   fetchNotifications: async () => {
     const token = getAuthToken()
-    if (!token) return
+    if (!token || notificationAuthFailed) return
 
     set({ isLoading: true, error: null })
     try {
@@ -79,6 +83,12 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
       const response = await fetch(`${apiUrl}/notifications?limit=50`, {
         headers: { Authorization: `Bearer ${token}` },
       })
+
+      if (response.status === 401 || response.status === 403) {
+        set({ isLoading: false })
+        notificationAuthFailed = true
+        return
+      }
 
       const data = await response.json()
       if (!response.ok || !data.success) {
@@ -100,13 +110,19 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
 
   fetchUnreadCount: async () => {
     const token = getAuthToken()
-    if (!token) return
+    if (!token || notificationAuthFailed) return
 
     try {
       const apiUrl = import.meta.env.VITE_API_URL || ''
       const response = await fetch(`${apiUrl}/notifications/unread-count`, {
         headers: { Authorization: `Bearer ${token}` },
       })
+
+      // Token expired/invalid for this endpoint — stop future polls
+      if (response.status === 401 || response.status === 403) {
+        notificationAuthFailed = true
+        return
+      }
 
       const data = await response.json()
       if (response.ok && data.success) {

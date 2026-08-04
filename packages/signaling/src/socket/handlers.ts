@@ -142,6 +142,9 @@ export function handleConnection(io: SignalingServer): (socket: SignalingSocket)
       if (room && room.participants.has(user.userId)) {
         socket.data.currentMatchId = matchId;
         console.log(`User ${user.username} reconnected to match ${matchId}`);
+        // Re-emit match:joined so the frontend can restore match state after a brief disconnect
+        const match = roomToMatch(room);
+        socket.emit('match:joined', match);
       } else {
         // Stale match data - clear it
         console.log(`Clearing stale match data for user ${user.username}: ${matchId}`);
@@ -170,6 +173,20 @@ export function handleConnection(io: SignalingServer): (socket: SignalingSocket)
     // Handle disconnect
     socket.on('disconnect', async (reason) => {
       console.log(`User disconnected: ${user.username} (${user.userId}) - Reason: ${reason}`);
+
+      // Grace period: wait 3s before cleanup to allow brief reconnects (page nav, transport switch).
+      // If the user reconnects within 3s the new socket will have replaced this one in userSockets,
+      // so the currentSocket.id !== socket.id check below will bail out cleanly.
+      await new Promise(resolve => setTimeout(resolve, 3000));
+
+      // Check if this socket is still the active socket for this user.
+      // If the user has already reconnected with a new socket, skip cleanup
+      // to avoid wiping out state that belongs to the new session.
+      const currentSocket = userSockets.get(user.userId);
+      if (currentSocket && currentSocket.id !== socket.id) {
+        console.log(`User ${user.username} already reconnected with new socket ${currentSocket.id}, skipping cleanup for old socket ${socket.id}`);
+        return;
+      }
 
       // Clean up socket tracking
       userSockets.delete(user.userId);

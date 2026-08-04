@@ -464,16 +464,18 @@ export function Profile() {
               <CardContent>
                 <div className="space-y-4">
                   {[
-                    { tier: 'bronze', threshold: 0, label: 'Bronze' },
+                    { tier: 'newbie', threshold: 0, label: 'Newbie' },
+                    { tier: 'bronze', threshold: 100, label: 'Bronze' },
                     { tier: 'silver', threshold: 500, label: 'Silver' },
                     { tier: 'gold', threshold: 2000, label: 'Gold' },
                     { tier: 'platinum', threshold: 5000, label: 'Platinum' },
                     { tier: 'diamond', threshold: 10000, label: 'Diamond' },
                     { tier: 'master', threshold: 20000, label: 'Master' },
                     { tier: 'legend', threshold: 50000, label: 'Legend' },
-                  ].map((tierInfo, i) => {
+                  ].map((tierInfo, i, arr) => {
                     const isUnlocked = karma >= tierInfo.threshold
                     const isCurrent = tier === tierInfo.tier
+                    const nextThreshold = i < arr.length - 1 ? arr[i + 1].threshold : 50000
 
                     return (
                       <div key={tierInfo.tier} className="flex items-center gap-4">
@@ -500,11 +502,7 @@ export function Profile() {
                           {isCurrent && (
                             <ProgressBar
                               value={karma}
-                              max={
-                                i < 6
-                                  ? [500, 2000, 5000, 10000, 20000, 50000][i]
-                                  : 50000
-                              }
+                              max={nextThreshold}
                               variant="gradient"
                               size="sm"
                             />

@@ -207,7 +207,7 @@ export function PrivacySettingsModal({ isOpen, onClose }: PrivacySettingsModalPr
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 20 }}
             transition={{ type: 'spring', duration: 0.5 }}
-            className="fixed inset-4 md:inset-auto md:top-1/2 md:left-1/2 md:-translate-x-1/2 md:-translate-y-1/2 md:w-[560px] md:max-h-[85vh] bg-dark-900 rounded-2xl border border-dark-700 shadow-2xl z-[99999] flex flex-col overflow-hidden"
+            className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-[560px] h-fit max-h-[calc(100vh-2rem)] bg-dark-900 rounded-2xl border border-dark-700 shadow-2xl z-[99999] flex flex-col overflow-hidden"
           >
             {/* Header */}
             <div className="flex items-center justify-between p-5 border-b border-dark-700">

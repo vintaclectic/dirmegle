@@ -88,6 +88,39 @@ function shouldSendCandidate(
   return false
 }
 
+/**
+ * Global pre-acquired stream storage.
+ * When MediaPermissionPrompt acquires a stream, it stores it here via setPreAcquiredStream().
+ * When useWebRTC.initializeMedia() runs, it checks here first and reuses the stream
+ * instead of calling getUserMedia() again. This prevents the camera from turning off
+ * between the Lobby prompt and Match page mount.
+ *
+ * Note: We do NOT null-out on read because React StrictMode double-mounts components,
+ * and the first mount's cleanup (disconnectAll) kills the stream. The second mount
+ * needs to call getUserMedia() fresh since the pre-acquired stream's tracks are stopped.
+ * We clear it after successful consumption (tracks confirmed alive).
+ */
+let preAcquiredStream: MediaStream | null = null
+
+export function setPreAcquiredStream(stream: MediaStream | null): void {
+  preAcquiredStream = stream
+}
+
+function consumePreAcquiredStream(): MediaStream | null {
+  const stream = preAcquiredStream
+  if (!stream) return null
+  // Only consume if tracks are still alive
+  const alive = stream.getTracks().length > 0 &&
+    stream.getTracks().every(t => t.readyState === 'live')
+  if (alive) {
+    preAcquiredStream = null // Consumed successfully
+    return stream
+  }
+  // Stream is dead (StrictMode cleanup killed it) — clear and return null
+  preAcquiredStream = null
+  return null
+}
+
 // Media constraints for optimal quality
 const MEDIA_CONSTRAINTS: MediaStreamConstraints = {
   video: {
@@ -123,17 +156,22 @@ export interface UseWebRTCOptions {
   onDataMessage?: (fromUserId: string, data: any) => void
 }
 
+export type MediaPermissionState = 'prompt' | 'granted' | 'denied' | 'error'
+
 export interface UseWebRTCReturn {
   // State
   peers: Map<string, PeerConnection>
   localStream: MediaStream | null
   remoteStreams: Map<string, MediaStream>
+  remoteScreenStreams: Map<string, MediaStream>
   isConnecting: boolean
   connectionQuality: ConnectionQuality
   error: Error | null
+  mediaPermission: MediaPermissionState
 
   // Actions
   initializeMedia: (constraints?: MediaStreamConstraints) => Promise<MediaStream | null>
+  requestMediaPermissions: () => Promise<MediaPermissionState>
   connectToPeer: (odificuserId: string) => Promise<void>
   connectToAll: () => Promise<void>
   disconnectFromPeer: (odificuserId: string) => void
@@ -143,6 +181,7 @@ export interface UseWebRTCReturn {
   toggleAudio: () => void
   toggleVideo: () => void
   replaceTrack: (oldTrack: MediaStreamTrack, newTrack: MediaStreamTrack) => void
+  switchDevice: (kind: 'audioinput' | 'videoinput', deviceId: string) => Promise<void>
 
   // Screen sharing
   startScreenShare: (screenStream: MediaStream) => void
@@ -159,9 +198,11 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
   // State
   const [localStream, setLocalStream] = useState<MediaStream | null>(null)
   const [remoteStreams, setRemoteStreams] = useState<Map<string, MediaStream>>(new Map())
+  const [remoteScreenStreams, setRemoteScreenStreams] = useState<Map<string, MediaStream>>(new Map())
   const [isConnecting, setIsConnecting] = useState(false)
-  const [connectionQuality, setConnectionQuality] = useState<ConnectionQuality>('disconnected')
+  const [connectionQuality, setConnectionQuality] = useState<ConnectionQuality>('good')
   const [error, setError] = useState<Error | null>(null)
+  const [mediaPermission, setMediaPermission] = useState<MediaPermissionState>('prompt')
 
   // Refs for mutable state that doesn't trigger re-renders
   const peersRef = useRef<Map<string, PeerConnection>>(new Map())
@@ -169,8 +210,14 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
   const pendingCandidatesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map())
   const makingOfferRef = useRef<Set<string>>(new Set())
   const connectionInitiatedRef = useRef<Set<string>>(new Set())
+  // Guard against double media initialization
+  const mediaInitializingRef = useRef(false)
   // Track screen share senders per peer so we can remove them later
   const screenSendersRef = useRef<Map<string, RTCRtpSender>>(new Map())
+  // Track which peers are currently screen sharing (set via data channel messages)
+  const peerScreenSharingRef = useRef<Set<string>>(new Set())
+  // Track the known camera stream ID per peer so we can distinguish screen share tracks
+  const peerCameraStreamIdRef = useRef<Map<string, string>>(new Map())
 
   // Hooks
   const { emit, subscribe, isConnected: socketConnected } = useSocket()
@@ -182,23 +229,68 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
   const [, forceUpdate] = useState({})
   const updatePeers = useCallback(() => forceUpdate({}), [])
 
-  // Initialize local media stream
+  // Check if local stream is still alive (all tracks are live)
+  const isStreamAlive = useCallback((stream: MediaStream | null): boolean => {
+    if (!stream) return false
+    const tracks = stream.getTracks()
+    return tracks.length > 0 && tracks.every(t => t.readyState === 'live')
+  }, [])
+
+  // Request media permissions and initialize local stream.
+  // Will not re-acquire if a live stream already exists (unless force=true).
   const initializeMedia = useCallback(async (
     constraints: MediaStreamConstraints = MEDIA_CONSTRAINTS
   ): Promise<MediaStream | null> => {
+    // If a live stream already exists, reuse it
+    if (isStreamAlive(localStreamRef.current)) {
+      console.log('[WebRTC] Media stream already alive, reusing')
+      return localStreamRef.current
+    }
+
+    // Guard against concurrent initialization calls
+    if (mediaInitializingRef.current) {
+      console.log('[WebRTC] Media initialization already in progress, waiting...')
+      // Wait for the in-progress initialization to finish
+      await new Promise<void>(resolve => {
+        const check = setInterval(() => {
+          if (!mediaInitializingRef.current) {
+            clearInterval(check)
+            resolve()
+          }
+        }, 100)
+        // Safety timeout
+        setTimeout(() => { clearInterval(check); resolve() }, 5000)
+      })
+      return localStreamRef.current
+    }
+
+    mediaInitializingRef.current = true
+
     try {
       console.log('[WebRTC] Initializing media stream')
 
-      // Stop existing stream first
+      // Stop existing dead stream if any
       if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach(track => track.stop())
+        localStreamRef.current.getTracks().forEach(track => {
+          if (track.readyState === 'live') track.stop()
+        })
       }
 
-      const stream = await navigator.mediaDevices.getUserMedia(constraints)
+      // Check for pre-acquired stream from MediaPermissionPrompt (Lobby → Match handoff)
+      const preAcquired = consumePreAcquiredStream()
+
+      const stream = preAcquired
+        ? preAcquired
+        : await navigator.mediaDevices.getUserMedia(constraints)
+
+      if (preAcquired) {
+        console.log('[WebRTC] Reusing pre-acquired stream from MediaPermissionPrompt')
+      }
 
       localStreamRef.current = stream
       setLocalStream(stream)
       setError(null)
+      setMediaPermission('granted')
 
       console.log('[WebRTC] Media stream initialized:', {
         videoTracks: stream.getVideoTracks().length,
@@ -210,7 +302,62 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
       const error = err instanceof Error ? err : new Error('Failed to access media devices')
       console.error('[WebRTC] Media initialization error:', error)
       setError(error)
+
+      // Determine permission state from error
+      if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
+        setMediaPermission('denied')
+      } else {
+        setMediaPermission('error')
+      }
+
       return null
+    } finally {
+      mediaInitializingRef.current = false
+    }
+  }, [isStreamAlive])
+
+  // Request media permissions and initialize the stream.
+  // Also adds tracks to any existing peer connections (for mid-match enable).
+  const requestMediaPermissions = useCallback(async (): Promise<MediaPermissionState> => {
+    try {
+      // Actually request getUserMedia to trigger the browser permission prompt
+      const stream = await navigator.mediaDevices.getUserMedia(MEDIA_CONSTRAINTS)
+
+      // Stop any existing dead stream
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach(t => { if (t.readyState === 'live') t.stop() })
+      }
+
+      // Store the stream
+      localStreamRef.current = stream
+      setLocalStream(stream)
+      setMediaPermission('granted')
+      setError(null)
+
+      // Add tracks to any existing peer connections (mid-match camera enable)
+      peersRef.current.forEach((peer) => {
+        const senders = peer.connection.getSenders()
+        stream.getTracks().forEach((track) => {
+          const existingSender = senders.find(s => s.track?.kind === track.kind)
+          if (!existingSender) {
+            console.log(`[WebRTC] Adding ${track.kind} track to existing peer ${peer.username}`)
+            peer.connection.addTrack(track, stream)
+          } else if (!existingSender.track || existingSender.track.readyState !== 'live') {
+            console.log(`[WebRTC] Replacing dead ${track.kind} track on peer ${peer.username}`)
+            existingSender.replaceTrack(track)
+          }
+        })
+      })
+
+      return 'granted'
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error('Failed to access media devices')
+      if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
+        setMediaPermission('denied')
+        return 'denied'
+      }
+      setMediaPermission('error')
+      return 'error'
     }
   }, [])
 
@@ -315,25 +462,75 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
     pc.ontrack = (event) => {
       console.log(`[WebRTC] Received ${event.track.kind} track from ${username}`)
 
-      const [remoteStream] = event.streams
-      if (remoteStream) {
-        peer.stream = remoteStream
+      // Use the stream from event.streams, or create one from the track (fallback for peers
+      // that call addTrack without a MediaStream, e.g. Node.js bots)
+      let remoteStream = event.streams[0]
+      if (!remoteStream) {
+        console.warn(`[WebRTC] No stream in ontrack event from ${username}, creating from track`)
+        if (peer.stream) {
+          peer.stream.addTrack(event.track)
+          remoteStream = peer.stream
+        } else {
+          remoteStream = new MediaStream([event.track])
+        }
+      }
 
-        // Update remote streams state
-        setRemoteStreams(prev => {
+      // Determine if this track belongs to a screen share or the camera.
+      // A peer's first video stream is their camera. If they are flagged as
+      // screen sharing (via data channel screen:start) and we receive a stream
+      // with a *different* ID from their known camera stream, it is the screen share.
+      const knownCameraStreamId = peerCameraStreamIdRef.current.get(odificuserId)
+      const isScreenShareTrack =
+        event.track.kind === 'video' &&
+        peerScreenSharingRef.current.has(odificuserId) &&
+        knownCameraStreamId != null &&
+        remoteStream.id !== knownCameraStreamId
+
+      if (isScreenShareTrack) {
+        // This is a screen share track — route to remoteScreenStreams
+        console.log(`[WebRTC] Screen share track detected from ${username} (stream ${remoteStream.id})`)
+
+        setRemoteScreenStreams(prev => {
           const next = new Map(prev)
-          next.set(odificuserId, remoteStream)
+          next.set(odificuserId, remoteStream!)
           return next
         })
 
-        // Update participant in match store with stream
-        updateParticipant(odificuserId, { stream: remoteStream } as any)
+        // Handle screen share track ending
+        event.track.onended = () => {
+          console.log(`[WebRTC] Screen share track ended from ${username}`)
+          peerScreenSharingRef.current.delete(odificuserId)
+          setRemoteScreenStreams(prev => {
+            const next = new Map(prev)
+            next.delete(odificuserId)
+            return next
+          })
+        }
 
-        console.log(`[WebRTC] Remote stream set for ${username}:`, {
-          videoTracks: remoteStream.getVideoTracks().length,
-          audioTracks: remoteStream.getAudioTracks().length,
-        })
+        return // Do not update the main camera stream
       }
+
+      // This is a camera track — store the stream ID for future reference
+      if (event.track.kind === 'video' && !knownCameraStreamId) {
+        peerCameraStreamIdRef.current.set(odificuserId, remoteStream.id)
+      }
+
+      peer.stream = remoteStream
+
+      // Update remote streams state
+      setRemoteStreams(prev => {
+        const next = new Map(prev)
+        next.set(odificuserId, remoteStream!)
+        return next
+      })
+
+      // Update participant in match store with stream
+      updateParticipant(odificuserId, { stream: remoteStream } as any)
+
+      console.log(`[WebRTC] Remote stream set for ${username}:`, {
+        videoTracks: remoteStream.getVideoTracks().length,
+        audioTracks: remoteStream.getAudioTracks().length,
+      })
 
       // Handle track ending
       event.track.onended = () => {
@@ -466,6 +663,22 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
       case 'speaking':
         updateParticipant(fromUserId, { isSpeaking: data.speaking })
         break
+      case 'screen:start':
+        // Remote peer started screen sharing — flag them so the next incoming
+        // video track from a new stream is routed to remoteScreenStreams
+        console.log(`[WebRTC] Peer ${fromUserId} started screen sharing`)
+        peerScreenSharingRef.current.add(fromUserId)
+        break
+      case 'screen:stop':
+        // Remote peer stopped screen sharing — clean up
+        console.log(`[WebRTC] Peer ${fromUserId} stopped screen sharing`)
+        peerScreenSharingRef.current.delete(fromUserId)
+        setRemoteScreenStreams(prev => {
+          const next = new Map(prev)
+          next.delete(fromUserId)
+          return next
+        })
+        break
       case 'reaction':
         // Handle reactions
         break
@@ -518,7 +731,7 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
     }
 
     if (!localStreamRef.current) {
-      throw new Error('Failed to initialize media')
+      console.warn('[WebRTC] Camera/mic unavailable — proceeding in receive-only mode')
     }
 
     // Find participant info
@@ -551,18 +764,20 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
         peer = peersRef.current.get(odificuserId)!
       }
 
-      // Add local tracks
-      const existingSenders = pc.getSenders()
-      localStreamRef.current.getTracks().forEach((track) => {
-        const existingSender = existingSenders.find(s => s.track?.kind === track.kind)
-        if (!existingSender) {
-          console.log(`[WebRTC] Adding ${track.kind} track to connection`)
-          pc.addTrack(track, localStreamRef.current!)
-        } else if (existingSender.track !== track) {
-          console.log(`[WebRTC] Replacing ${track.kind} track`)
-          existingSender.replaceTrack(track)
-        }
-      })
+      // Add local tracks (if available — skip in receive-only mode)
+      if (localStreamRef.current) {
+        const existingSenders = pc.getSenders()
+        localStreamRef.current.getTracks().forEach((track) => {
+          const existingSender = existingSenders.find(s => s.track?.kind === track.kind)
+          if (!existingSender) {
+            console.log(`[WebRTC] Adding ${track.kind} track to connection`)
+            pc.addTrack(track, localStreamRef.current!)
+          } else if (existingSender.track !== track) {
+            console.log(`[WebRTC] Replacing ${track.kind} track`)
+            existingSender.replaceTrack(track)
+          }
+        })
+      }
 
       // Create and send offer
       makingOfferRef.current.add(odificuserId)
@@ -646,8 +861,16 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
       peersRef.current.delete(odificuserId)
       connectionInitiatedRef.current.delete(odificuserId)
       pendingCandidatesRef.current.delete(odificuserId)
+      peerScreenSharingRef.current.delete(odificuserId)
+      peerCameraStreamIdRef.current.delete(odificuserId)
 
       setRemoteStreams(prev => {
+        const next = new Map(prev)
+        next.delete(odificuserId)
+        return next
+      })
+
+      setRemoteScreenStreams(prev => {
         const next = new Map(prev)
         next.delete(odificuserId)
         return next
@@ -670,8 +893,11 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
     connectionInitiatedRef.current.clear()
     pendingCandidatesRef.current.clear()
     makingOfferRef.current.clear()
+    peerScreenSharingRef.current.clear()
+    peerCameraStreamIdRef.current.clear()
 
     setRemoteStreams(new Map())
+    setRemoteScreenStreams(new Map())
     setConnectionQuality('disconnected')
 
     if (localStreamRef.current) {
@@ -683,24 +909,28 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
     updatePeers()
   }, [updatePeers])
 
-  // Toggle audio
+  // Toggle audio track enabled state.
+  // Only toggles the track; does NOT broadcast or update store state.
+  // The caller (Match.tsx) is responsible for coordinating UI state and broadcasting.
   const toggleAudio = useCallback(() => {
     if (localStreamRef.current) {
       const audioTrack = localStreamRef.current.getAudioTracks()[0]
       if (audioTrack) {
         audioTrack.enabled = !audioTrack.enabled
-        broadcastMessage({ type: 'mute', muted: !audioTrack.enabled })
+        console.log('[WebRTC] Audio track enabled:', audioTrack.enabled)
       }
     }
   }, [])
 
-  // Toggle video
+  // Toggle video track enabled state.
+  // Only toggles the track; does NOT broadcast or update store state.
+  // The caller (Match.tsx) is responsible for coordinating UI state and broadcasting.
   const toggleVideo = useCallback(() => {
     if (localStreamRef.current) {
       const videoTrack = localStreamRef.current.getVideoTracks()[0]
       if (videoTrack) {
         videoTrack.enabled = !videoTrack.enabled
-        broadcastMessage({ type: 'video', videoOff: !videoTrack.enabled })
+        console.log('[WebRTC] Video track enabled:', videoTrack.enabled)
       }
     }
   }, [])
@@ -713,6 +943,53 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
         sender.replaceTrack(newTrack)
       }
     })
+  }, [])
+
+  // Switch audio or video input device mid-call
+  const switchDevice = useCallback(async (kind: 'audioinput' | 'videoinput', deviceId: string) => {
+    const trackKind = kind === 'audioinput' ? 'audio' : 'video'
+    console.log(`[WebRTC] Switching ${trackKind} device to ${deviceId}`)
+
+    // Build constraints for just the track we want to replace
+    const constraints: MediaStreamConstraints = kind === 'audioinput'
+      ? { audio: { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }
+      : { video: { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } }
+
+    const newStream = await navigator.mediaDevices.getUserMedia(constraints)
+    const newTrack = newStream.getTracks()[0]
+    if (!newTrack) throw new Error('No track from new device')
+
+    // Find and stop the old track on the local stream
+    const localStream = localStreamRef.current
+    if (localStream) {
+      const oldTrack = localStream.getTracks().find(t => t.kind === trackKind)
+      if (oldTrack) {
+        // Replace on all peer connections
+        peersRef.current.forEach((peer) => {
+          const sender = peer.connection.getSenders().find(s => s.track?.kind === trackKind)
+          if (sender) {
+            sender.replaceTrack(newTrack)
+          }
+        })
+
+        // Swap in the local stream object
+        localStream.removeTrack(oldTrack)
+        oldTrack.stop()
+        localStream.addTrack(newTrack)
+      } else {
+        // No existing track — just add the new one
+        localStream.addTrack(newTrack)
+      }
+    }
+
+    // Force a re-render so the local video tile updates
+    setLocalStream(localStreamRef.current ? new MediaStream(localStreamRef.current.getTracks()) : null)
+    if (localStreamRef.current) {
+      // Keep the ref pointing to the updated stream
+      localStreamRef.current = localStreamRef.current
+    }
+
+    console.log(`[WebRTC] ${trackKind} device switched successfully`)
   }, [])
 
   // Send message to specific peer
@@ -918,55 +1195,73 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
     }
   }, [socketConnected, user?.id, participants, createPeerConnection, emit, subscribe])
 
-  // Auto-connect when match starts and local stream is ready
+  // Auto-connect when match starts.
+  // Single effect handles both media initialization and peer connection.
+  // Uses a ref guard to prevent the auto-connect from running multiple times.
+  const autoConnectDoneRef = useRef<string | null>(null)
+
   useEffect(() => {
     if (!autoConnect || !matchId || !socketConnected) {
-      console.log('[WebRTC] Auto-connect skipped:', { autoConnect, matchId, socketConnected })
       return
     }
     if (participants.length === 0) {
       console.log('[WebRTC] Auto-connect skipped: no participants')
       return
     }
+    // Only run auto-connect once per matchId
+    if (autoConnectDoneRef.current === matchId) {
+      return
+    }
+    autoConnectDoneRef.current = matchId
 
-    // Wait for media stream to be ready
+    let cancelled = false
+
     const attemptConnection = async () => {
-      console.log('[WebRTC] Attempting auto-connect, localStream:', !!localStreamRef.current)
+      console.log('[WebRTC] Auto-connect starting, localStream alive:', isStreamAlive(localStreamRef.current))
 
-      // Initialize media if not already done
-      if (!localStreamRef.current) {
-        console.log('[WebRTC] Initializing media before auto-connect...')
-        await initializeMedia()
-      }
+      // Initialize media — always attempt, it will reuse existing stream if alive
+      await initializeMedia()
+
+      if (cancelled) return
 
       if (!localStreamRef.current) {
-        console.error('[WebRTC] Failed to initialize media for auto-connect')
-        return
+        console.warn('[WebRTC] Camera/mic unavailable -- connecting in receive-only mode')
       }
 
       console.log('[WebRTC] Auto-connecting to', participants.length, 'participants')
       await connectToAll()
     }
 
-    // Wait a moment for all participants to be ready
-    const timer = setTimeout(attemptConnection, 1500)
+    // Small delay to let socket stabilize, not wait for media
+    const timer = setTimeout(attemptConnection, 300)
 
-    return () => clearTimeout(timer)
-  }, [autoConnect, matchId, socketConnected, participants.length, initializeMedia, connectToAll])
-
-  // Initialize media when hook mounts if in a match
-  useEffect(() => {
-    if (matchId && !localStreamRef.current) {
-      initializeMedia()
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      // Reset guard on cleanup so remount (StrictMode) retries properly
+      if (autoConnectDoneRef.current === matchId) {
+        autoConnectDoneRef.current = null
+      }
     }
-  }, [matchId, initializeMedia])
+  }, [autoConnect, matchId, socketConnected, participants.length, initializeMedia, connectToAll, isStreamAlive])
 
-  // Cleanup on unmount
+  // Reset auto-connect guard when match ends
+  useEffect(() => {
+    if (!matchId) {
+      autoConnectDoneRef.current = null
+    }
+  }, [matchId])
+
+  // Cleanup on unmount - use a ref-based approach to avoid effect re-running
+  // when disconnectAll reference changes
+  const disconnectAllRef = useRef(disconnectAll)
+  disconnectAllRef.current = disconnectAll
+
   useEffect(() => {
     return () => {
-      disconnectAll()
+      disconnectAllRef.current()
     }
-  }, [disconnectAll])
+  }, [])
 
   // Periodically monitor connection quality
   useEffect(() => {
@@ -985,10 +1280,13 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
     peers: peersRef.current,
     localStream,
     remoteStreams,
+    remoteScreenStreams,
     isConnecting,
     connectionQuality,
     error,
+    mediaPermission,
     initializeMedia,
+    requestMediaPermissions,
     connectToPeer,
     connectToAll,
     disconnectFromPeer,
@@ -996,6 +1294,7 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
     toggleAudio,
     toggleVideo,
     replaceTrack,
+    switchDevice,
     startScreenShare,
     stopScreenShare,
     sendMessage,

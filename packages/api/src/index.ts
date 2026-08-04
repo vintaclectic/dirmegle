@@ -18,6 +18,7 @@ import karmaRoutes from './routes/karma.js';
 import notificationRoutes from './routes/notifications.js';
 import contactRoutes from './routes/contact.js';
 import karmaBlindRoutes from './routes/karma-blind.js';
+import monetizationRoutes from './routes/monetization.js';
 
 // Environment configuration
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : CONFIG.API_PORT;
@@ -197,6 +198,7 @@ async function buildServer() {
           users: '/api/users/*',
           karma: '/api/karma/*',
           leaderboard: '/api/leaderboard',
+          monetization: '/api/monetization/*',
         },
       },
     });
@@ -210,6 +212,7 @@ async function buildServer() {
   await fastify.register(notificationRoutes);
   await fastify.register(contactRoutes);
   await fastify.register(karmaBlindRoutes);
+  await fastify.register(monetizationRoutes);
 
   return fastify;
 }

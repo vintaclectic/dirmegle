@@ -33,6 +33,14 @@ export interface Cosmetic {
   unlockedAt: number
 }
 
+export interface SessionActivity {
+  matches: number
+  timeConnected: number // seconds
+  xpEarned: number
+  karmaEarned: number
+  date: string // ISO date string (YYYY-MM-DD)
+}
+
 interface UserState {
   // Profile
   karma: number
@@ -43,6 +51,9 @@ interface UserState {
 
   // Stats
   stats: UserStats
+
+  // Session activity tracking (resets daily)
+  sessionActivity: SessionActivity
 
   // Collections
   achievements: Achievement[]
@@ -64,6 +75,9 @@ interface UserState {
   removeKarma: (amount: number) => void
   addXP: (amount: number) => void
   updateStats: (updates: Partial<UserStats>) => void
+  recordMatchCompleted: (durationSeconds: number) => void
+  recordSessionTime: (seconds: number) => void
+  syncFromAuth: (karmaXP: number, tier?: string) => void
   unlockAchievement: (achievement: Achievement) => void
   addCosmetic: (cosmetic: Cosmetic) => void
   equipCosmetic: (cosmeticId: string) => void
@@ -109,6 +123,18 @@ function getXPForLevel(level: number): number {
   return XP_PER_LEVEL[level - 1]
 }
 
+function getTodayStr(): string {
+  return new Date().toISOString().split('T')[0]
+}
+
+function getOrResetSession(current: SessionActivity): SessionActivity {
+  const today = getTodayStr()
+  if (current.date !== today) {
+    return { matches: 0, timeConnected: 0, xpEarned: 0, karmaEarned: 0, date: today }
+  }
+  return current
+}
+
 export const useUserStore = create<UserState>()(
   persist(
     (set, get) => ({
@@ -130,6 +156,14 @@ export const useUserStore = create<UserState>()(
         gamesWon: 0,
       },
 
+      sessionActivity: {
+        matches: 0,
+        timeConnected: 0,
+        xpEarned: 0,
+        karmaEarned: 0,
+        date: getTodayStr(),
+      },
+
       achievements: [],
       cosmetics: [],
       preferredInterests: [],
@@ -146,13 +180,23 @@ export const useUserStore = create<UserState>()(
       addKarma: (amount) => {
         const newKarma = get().karma + amount
         const newTier = calculateTier(newKarma)
-        set({ karma: newKarma, tier: newTier })
+        const session = getOrResetSession(get().sessionActivity)
+        set({
+          karma: newKarma,
+          tier: newTier,
+          sessionActivity: { ...session, karmaEarned: session.karmaEarned + amount },
+        })
       },
 
       removeKarma: (amount) => {
         const newKarma = Math.max(0, get().karma - amount)
         const newTier = calculateTier(newKarma)
-        set({ karma: newKarma, tier: newTier })
+        const session = getOrResetSession(get().sessionActivity)
+        set({
+          karma: newKarma,
+          tier: newTier,
+          sessionActivity: { ...session, karmaEarned: session.karmaEarned - amount },
+        })
       },
 
       addXP: (amount) => {
@@ -166,13 +210,51 @@ export const useUserStore = create<UserState>()(
           xpToNextLevel = getXPForLevel(level + 1) - getXPForLevel(level)
         }
 
-        set({ xp, level, xpToNextLevel })
+        const session = getOrResetSession(get().sessionActivity)
+        set({ xp, level, xpToNextLevel, sessionActivity: { ...session, xpEarned: session.xpEarned + amount } })
       },
 
       updateStats: (updates) => {
         set((state) => ({
           stats: { ...state.stats, ...updates },
         }))
+      },
+
+      recordMatchCompleted: (durationSeconds) => {
+        const state = get()
+        const session = getOrResetSession(state.sessionActivity)
+        const newTotalMatches = state.stats.totalMatches + 1
+        const newTotalDuration = state.stats.totalDuration + durationSeconds
+        set({
+          stats: {
+            ...state.stats,
+            totalMatches: newTotalMatches,
+            totalDuration: newTotalDuration,
+            averageMatchDuration: newTotalDuration / newTotalMatches,
+          },
+          sessionActivity: {
+            ...session,
+            matches: session.matches + 1,
+            timeConnected: session.timeConnected + durationSeconds,
+          },
+        })
+      },
+
+      recordSessionTime: (seconds) => {
+        const session = getOrResetSession(get().sessionActivity)
+        set({
+          sessionActivity: { ...session, timeConnected: session.timeConnected + seconds },
+        })
+      },
+
+      syncFromAuth: (karmaXP, tier) => {
+        const state = get()
+        // Only sync if userStore has never been populated (karma is 0 and level is 1)
+        // or if the auth value is higher (server is ahead)
+        if (state.karma === 0 || karmaXP > state.karma) {
+          const newTier = tier ? (tier as TierType) : calculateTier(karmaXP)
+          set({ karma: karmaXP, tier: newTier })
+        }
       },
 
       unlockAchievement: (achievement) => {
@@ -251,6 +333,7 @@ export const useUserStore = create<UserState>()(
         xpToNextLevel: state.xpToNextLevel,
         tier: state.tier,
         stats: state.stats,
+        sessionActivity: state.sessionActivity,
         achievements: state.achievements,
         cosmetics: state.cosmetics,
         preferredInterests: state.preferredInterests,

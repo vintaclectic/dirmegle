@@ -49,6 +49,10 @@ export async function joinQueue(entry: QueueEntry): Promise<{ position: number; 
     partyUserIds: entry.partyUserIds ? JSON.stringify(entry.partyUserIds) : '',
     topicId: entry.topicId || '',
     regionPreference: entry.regionPreference || '',
+    sex: entry.sex || '',
+    countryCode: entry.countryCode || '',
+    preferCountry: entry.preferCountry || 'worldwide',
+    preferSex: entry.preferSex || 'both',
   });
 
   // Get queue position
@@ -88,13 +92,38 @@ function parseQueueEntry(userId: string, data: Record<string, string>): QueueEnt
     partyUserIds: data['partyUserIds'] ? JSON.parse(data['partyUserIds']) : undefined,
     topicId: data['topicId'] || undefined,
     regionPreference: data['regionPreference'] || undefined,
+    sex: data['sex'] || undefined,
+    countryCode: data['countryCode'] || undefined,
+    preferCountry: data['preferCountry'] || 'worldwide',
+    preferSex: data['preferSex'] || 'both',
     queuedAt: parseInt(data['queuedAt'] || Date.now().toString(), 10),
   };
 }
 
-// Calculate match quality score between two users
+// Calculate match quality score between two users — revolutionary algorithmic matching
 function calculateMatchScore(entry1: QueueEntry, entry2: QueueEntry): number {
   let score = 100; // Base score
+
+  // ── HARD FILTERS (disqualify if violated) ──────────────────────────────
+  // Country exclusivity — if either user wants a specific country, the other must match
+  const e1WantsCountry = entry1.preferCountry && entry1.preferCountry !== 'worldwide';
+  const e2WantsCountry = entry2.preferCountry && entry2.preferCountry !== 'worldwide';
+
+  if (e1WantsCountry && entry2.countryCode !== entry1.preferCountry) return -9999;
+  if (e2WantsCountry && entry1.countryCode !== entry2.preferCountry) return -9999;
+
+  // Gender preference hard filter
+  const e1WantsSex = entry1.preferSex && entry1.preferSex !== 'both';
+  const e2WantsSex = entry2.preferSex && entry2.preferSex !== 'both';
+
+  if (e1WantsSex && entry2.sex !== entry1.preferSex) return -9999;
+  if (e2WantsSex && entry1.sex !== entry2.preferSex) return -9999;
+
+  // ── SOFT SCORE BONUSES (higher = better) ──────────────────────────────
+  // Same country bonus — people from same country get strong bonus
+  if (entry1.countryCode && entry2.countryCode && entry1.countryCode === entry2.countryCode) {
+    score += 80;
+  }
 
   // Tier difference penalty (closer tiers = better match)
   const tierDiff = Math.abs(entry1.tierScore - entry2.tierScore);
@@ -103,15 +132,11 @@ function calculateMatchScore(entry1: QueueEntry, entry2: QueueEntry): number {
   }
 
   // Interest overlap bonus
-  const commonInterests = entry1.interests.filter((i) =>
-    entry2.interests.includes(i)
-  );
+  const commonInterests = entry1.interests.filter((i) => entry2.interests.includes(i));
   score += commonInterests.length * INTEREST_MATCH_WEIGHT;
 
   // Vibe overlap bonus
-  const commonVibes = entry1.preferredVibes.filter((v) =>
-    entry2.preferredVibes.includes(v)
-  );
+  const commonVibes = entry1.preferredVibes.filter((v) => entry2.preferredVibes.includes(v));
   score += commonVibes.length * 20;
 
   // Topic match bonus
@@ -119,9 +144,12 @@ function calculateMatchScore(entry1: QueueEntry, entry2: QueueEntry): number {
     score += 100;
   }
 
-  // Region preference bonus
-  if (entry1.regionPreference && entry1.regionPreference === entry2.regionPreference) {
-    score += 30;
+  // Region/country preference soft bonus (both prefer worldwide = universal compatibility)
+  if (
+    (!entry1.preferCountry || entry1.preferCountry === 'worldwide') &&
+    (!entry2.preferCountry || entry2.preferCountry === 'worldwide')
+  ) {
+    score += 10;
   }
 
   return score;
@@ -174,10 +202,19 @@ async function findSoloMatch(queueKey: string): Promise<QueueEntry[] | null> {
     return bestPair;
   }
 
-  // If queue has been waiting, match anyway
+  // If queue has been waiting, match anyway (but still respect hard filters)
   const oldestEntry = entries[0];
   if (oldestEntry && Date.now() - oldestEntry.queuedAt > 30000 && entries[1]) {
-    return [oldestEntry, entries[1]];
+    // Find first pair that passes hard filters even after timeout
+    for (let i = 0; i < entries.length; i++) {
+      for (let j = i + 1; j < entries.length; j++) {
+        const e1 = entries[i]!;
+        const e2 = entries[j]!;
+        if (calculateMatchScore(e1, e2) > -9999) {
+          return [e1, e2];
+        }
+      }
+    }
   }
 
   return null;

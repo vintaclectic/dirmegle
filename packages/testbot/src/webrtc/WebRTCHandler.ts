@@ -62,6 +62,7 @@ export class WebRTCHandler {
 
     // Connection state
     ;(this.pc as any).onconnectionstatechange = () => {
+      if (!this.pc) return
       const state = (this.pc as any).connectionState
       console.log(`[WebRTC:${this.label}] Connection state: ${state}`)
       this.callbacks.onConnectionStateChange(state)
@@ -92,13 +93,14 @@ export class WebRTCHandler {
       }
     }
 
-    // Add our video and audio tracks before creating answer
+    // Add our video and audio tracks with a MediaStream
+    // The stream is required so the remote peer's ontrack event.streams is populated
     const videoTrack = this.videoSource.getTrack()
     const audioTrack = this.audioSource.getTrack()
-
-    // Create a MediaStream to hold our tracks
-    ;(this.pc as any).addTrack(videoTrack)
-    ;(this.pc as any).addTrack(audioTrack)
+    const { MediaStream } = this.wrtc
+    const localStream = new MediaStream([videoTrack, audioTrack])
+    ;(this.pc as any).addTrack(videoTrack, localStream)
+    ;(this.pc as any).addTrack(audioTrack, localStream)
 
     // Set remote description (the offer from frontend)
     await (this.pc as any).setRemoteDescription(new RTCSessionDescription(sdp as any) as any)

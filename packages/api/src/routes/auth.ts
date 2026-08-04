@@ -25,6 +25,9 @@ const registerSchema = z.object({
     .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
     .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
     .regex(/[0-9]/, 'Password must contain at least one number'),
+  sex: z.enum(['male', 'female'], { errorMap: () => ({ message: 'Please select your sex' }) }),
+  country: z.string().min(2, 'Country is required').max(100),
+  countryCode: z.string().length(2, 'Invalid country code').toUpperCase(),
 });
 
 const loginSchema = z.object({
@@ -126,8 +129,8 @@ export async function authRoutes(fastify: FastifyInstance): Promise<void> {
       };
 
       const insertUser = db.prepare(`
-        INSERT INTO users (id, username, email, password_hash, stats, cosmetics)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO users (id, username, email, password_hash, stats, cosmetics, sex, country, country_code)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       insertUser.run(
         userId,
@@ -135,7 +138,10 @@ export async function authRoutes(fastify: FastifyInstance): Promise<void> {
         body.email.toLowerCase(),
         passwordHash,
         stringifyJsonField(defaultStats),
-        stringifyJsonField(defaultCosmetics)
+        stringifyJsonField(defaultCosmetics),
+        body.sex,
+        body.country,
+        body.countryCode.toUpperCase()
       );
 
       // Generate JWT token
@@ -168,6 +174,9 @@ export async function authRoutes(fastify: FastifyInstance): Promise<void> {
             email: body.email.toLowerCase(),
             karmaXP: 0,
             tier: 'newbie',
+            sex: body.sex,
+            country: body.country,
+            countryCode: body.countryCode.toUpperCase(),
           },
           token,
           expiresAt,
@@ -281,6 +290,9 @@ export async function authRoutes(fastify: FastifyInstance): Promise<void> {
               reportsReceived: 0,
               reportsSubmitted: 0,
             }),
+            sex: user.sex || null,
+            country: user.country || null,
+            countryCode: user.country_code || null,
           },
           token,
           expiresAt,
@@ -377,6 +389,9 @@ export async function authRoutes(fastify: FastifyInstance): Promise<void> {
             reportsReceived: 0,
             reportsSubmitted: 0,
           }),
+          sex: user.sex || null,
+          country: user.country || null,
+          countryCode: user.country_code || null,
           createdAt: user.created_at,
           lastActiveAt: user.last_active_at,
         },

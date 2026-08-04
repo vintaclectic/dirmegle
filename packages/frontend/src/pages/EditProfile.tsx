@@ -13,11 +13,14 @@ import {
   Twitch,
   Github,
   CheckCircle,
+  MapPin,
+  User,
 } from 'lucide-react'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Avatar } from '@/components/ui/Avatar'
 import { TierBadge } from '@/components/ui/Badge'
+import { CountrySelector } from '@/components/ui/CountrySelector'
 import { useAuthStore } from '@/stores/authStore'
 import { useUserStore } from '@/stores/userStore'
 import { useAuthModal } from '@/components/auth'
@@ -59,6 +62,9 @@ export function EditProfile() {
   const [_avatarFile, setAvatarFile] = useState<File | null>(null)
   const [username, setUsername] = useState(user?.username || '')
   const [bio, setBio] = useState('')
+  const [sex, setSex] = useState<'male' | 'female' | ''>(user?.sex || '')
+  const [country, setCountry] = useState(user?.country || '')
+  const [countryCode, setCountryCode] = useState(user?.countryCode || '')
   const [socialLinks, setSocialLinks] = useState<Record<string, string>>({})
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -153,6 +159,17 @@ export function EditProfile() {
         updatePayload.bio = bio
       }
 
+      // Add sex if set
+      if (sex) {
+        updatePayload.sex = sex
+      }
+
+      // Add country if set
+      if (countryCode) {
+        updatePayload.country = country
+        updatePayload.countryCode = countryCode
+      }
+
       // Add social links - filter out empty values
       const filteredSocialLinks = Object.fromEntries(
         Object.entries(socialLinks).filter(([, v]) => v && v.trim() !== '')
@@ -189,6 +206,9 @@ export function EditProfile() {
             ...user,
             username: data.data.username || user.username,
             avatarUrl: data.data.avatarUrl || user.avatarUrl,
+            sex: data.data.sex || user.sex,
+            country: data.data.country || user.country,
+            countryCode: data.data.countryCode || user.countryCode,
           })
         }
 
@@ -369,6 +389,64 @@ export function EditProfile() {
                   placeholder="Tell others a bit about yourself..."
                 />
                 <p className="mt-1 text-xs text-dark-500">{bio.length}/200 characters</p>
+              </div>
+            </div>
+          </Card>
+        </motion.div>
+
+        {/* Sex & Country section */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.15 }}
+          className="mb-8"
+        >
+          <Card variant="glass" padding="lg">
+            <div className="flex items-center gap-2 mb-6">
+              <User size={18} className="text-gold-400" />
+              <h2 className="text-lg font-semibold text-white">Identity & Location</h2>
+            </div>
+
+            <div className="space-y-6">
+              {/* Sex selector */}
+              <div>
+                <label className="block text-sm font-medium text-dark-300 mb-2">
+                  Sex
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  {(['male', 'female'] as const).map((s) => (
+                    <motion.button
+                      key={s}
+                      type="button"
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.98 }}
+                      onClick={() => setSex(s)}
+                      className={cn(
+                        'flex items-center justify-center gap-2 py-3 rounded-xl border transition-all font-medium text-sm',
+                        sex === s
+                          ? 'bg-gold-500/20 border-gold-500/60 text-gold-300 shadow-[0_0_0_2px_rgba(234,179,8,0.15)]'
+                          : 'bg-dark-800 border-dark-600 text-dark-400 hover:border-dark-500 hover:text-dark-200'
+                      )}
+                    >
+                      <span className="text-lg">{s === 'male' ? '\u2642' : '\u2640'}</span>
+                      <span className="capitalize">{s}</span>
+                    </motion.button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Country */}
+              <div>
+                <div className="flex items-center gap-2 mb-2">
+                  <MapPin size={14} className="text-dark-400" />
+                  <label className="block text-sm font-medium text-dark-300">Country</label>
+                </div>
+                <CountrySelector
+                  value={countryCode}
+                  onChange={(code, name) => { setCountryCode(code); setCountry(name) }}
+                  placeholder="Select your country"
+                />
+                <p className="mt-2 text-xs text-dark-500">Used for country-based matchmaking preferences</p>
               </div>
             </div>
           </Card>

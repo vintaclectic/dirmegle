@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Loader2, Users, Clock, Sparkles, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
+import { playQueuePulse } from '@/lib/sounds'
 
 export interface QueueStatus {
   position: number
@@ -81,6 +82,25 @@ export function MatchmakingStatus({
     }, 500)
 
     return () => clearInterval(interval)
+  }, [isQueuing])
+
+  // Queue waiting sound pulse — subtle audio feedback to keep user engaged
+  useEffect(() => {
+    if (!isQueuing) return
+
+    // First pulse after 3 seconds, then every 4 seconds
+    const timeout = setTimeout(() => {
+      playQueuePulse()
+    }, 3000)
+
+    const interval = setInterval(() => {
+      playQueuePulse()
+    }, 4000)
+
+    return () => {
+      clearTimeout(timeout)
+      clearInterval(interval)
+    }
   }, [isQueuing])
 
   const formatTime = (seconds: number) => {

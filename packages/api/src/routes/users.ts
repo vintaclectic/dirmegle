@@ -47,6 +47,9 @@ const updateProfileSchema = z.object({
     .optional()
     .nullable(),
   socialLinks: socialLinksSchema.optional(),
+  sex: z.enum(['male', 'female']).optional(),
+  country: z.string().min(2).max(100).optional(),
+  countryCode: z.string().length(2).toUpperCase().optional(),
 });
 
 const paginationSchema = z.object({
@@ -201,6 +204,21 @@ export async function userRoutes(fastify: FastifyInstance): Promise<void> {
           values.push(stringifyJsonField(filteredLinks));
         }
 
+        if (body.sex !== undefined) {
+          updates.push('sex = ?');
+          values.push(body.sex);
+        }
+
+        if (body.country !== undefined) {
+          updates.push('country = ?');
+          values.push(body.country);
+        }
+
+        if (body.countryCode !== undefined) {
+          updates.push('country_code = ?');
+          values.push(body.countryCode.toUpperCase());
+        }
+
         if (updates.length === 0) {
           return reply.status(400).send({
             success: false,
@@ -238,6 +256,9 @@ export async function userRoutes(fastify: FastifyInstance): Promise<void> {
             socialLinks: parseJsonField<Record<string, string>>(updatedUser.social_links, {}),
             karmaXP: updatedUser.karma_xp,
             tier: updatedUser.tier,
+            sex: updatedUser.sex || null,
+            country: updatedUser.country || null,
+            countryCode: updatedUser.country_code || null,
           },
         });
       } catch (error) {

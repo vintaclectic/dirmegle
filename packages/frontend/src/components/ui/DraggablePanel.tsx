@@ -18,6 +18,35 @@ import { cn } from '@/lib/utils'
 // Global z-index counter shared across all DraggablePanel instances
 let globalZCounter = 100
 
+// LocalStorage key prefix for panel layout persistence
+const PANEL_STORAGE_PREFIX = 'dirmegle_panel_'
+
+interface PanelLayout {
+  x: number
+  y: number
+  width: number
+  height: number
+  minimized: boolean
+}
+
+function loadPanelLayout(id: string): PanelLayout | null {
+  try {
+    const raw = localStorage.getItem(PANEL_STORAGE_PREFIX + id)
+    if (!raw) return null
+    return JSON.parse(raw) as PanelLayout
+  } catch {
+    return null
+  }
+}
+
+function savePanelLayout(id: string, layout: PanelLayout): void {
+  try {
+    localStorage.setItem(PANEL_STORAGE_PREFIX + id, JSON.stringify(layout))
+  } catch {
+    // Storage full or unavailable — silently ignore
+  }
+}
+
 export function getNextZIndex() {
   globalZCounter += 1
   return globalZCounter
@@ -79,19 +108,44 @@ export function DraggablePanel({
   headerActions,
   headerDragOnly = true,
 }: DraggablePanelProps) {
-  // Position state
+  // Load persisted layout from localStorage (position, size, minimized)
+  const savedLayout = useRef(loadPanelLayout(id)).current
+
+  // Position state — use saved position, then defaultPosition, then center
   const [position, setPosition] = useState(() => {
+    if (savedLayout) return { x: savedLayout.x, y: savedLayout.y }
     if (defaultPosition) return defaultPosition
-    // Center in viewport by default
     const x = Math.max(40, (window.innerWidth - defaultSize.width) / 2)
     const y = Math.max(40, (window.innerHeight - defaultSize.height) / 2)
     return { x, y }
   })
 
-  // Size state
-  const [size, setSize] = useState(defaultSize)
-  const [isMinimized, setIsMinimized] = useState(false)
+  // Size state — use saved size, then default
+  const [size, setSize] = useState(() => {
+    if (savedLayout) return { width: savedLayout.width, height: savedLayout.height }
+    return defaultSize
+  })
+  const [isMinimized, setIsMinimized] = useState(() => savedLayout?.minimized ?? false)
   const [zIndex, setZIndex] = useState(() => getNextZIndex())
+
+  // Refs that always hold latest values (for persistence without stale closures)
+  const positionRef = useRef(position)
+  const sizeRef = useRef(size)
+  const isMinimizedRef = useRef(isMinimized)
+  positionRef.current = position
+  sizeRef.current = size
+  isMinimizedRef.current = isMinimized
+
+  // Persist current layout to localStorage using refs (always fresh)
+  const persistLayout = useCallback(() => {
+    savePanelLayout(id, {
+      x: positionRef.current.x,
+      y: positionRef.current.y,
+      width: sizeRef.current.width,
+      height: sizeRef.current.height,
+      minimized: isMinimizedRef.current,
+    })
+  }, [id])
 
   // Drag state refs (not React state - avoids re-renders during drag)
   const isDragging = useRef(false)
@@ -137,7 +191,9 @@ export function DraggablePanel({
     isDragging.current = false
     document.body.style.userSelect = ''
     document.body.style.cursor = ''
-  }, [])
+    // Persist after drag — use a microtask so position state is flushed
+    requestAnimationFrame(() => persistLayout())
+  }, [persistLayout])
 
   // --- RESIZE LOGIC ---
   const handleResizeStart = useCallback((clientX: number, clientY: number) => {
@@ -165,7 +221,8 @@ export function DraggablePanel({
     isResizing.current = false
     document.body.style.userSelect = ''
     document.body.style.cursor = ''
-  }, [])
+    requestAnimationFrame(() => persistLayout())
+  }, [persistLayout])
 
   // --- GLOBAL EVENT LISTENERS ---
   useEffect(() => {
@@ -315,7 +372,14 @@ export function DraggablePanel({
               <button
                 onClick={(e) => {
                   e.stopPropagation()
-                  setIsMinimized(!isMinimized)
+                  const next = !isMinimized
+                  setIsMinimized(next)
+                  // Persist minimized state
+                  savePanelLayout(id, {
+                    x: position.x, y: position.y,
+                    width: size.width, height: size.height,
+                    minimized: next,
+                  })
                 }}
                 className="p-1 rounded hover:bg-dark-600/60 text-dark-400 hover:text-dark-200 transition-colors"
                 title={isMinimized ? 'Expand' : 'Minimize'}

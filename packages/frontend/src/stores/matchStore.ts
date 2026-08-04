@@ -55,6 +55,8 @@ export interface MatchState {
   // Preferences
   selectedInterests: string[]
   selectedVibe: string | null
+  selectedCountry: string // 'worldwide' or ISO country code
+  preferSex: 'both' | 'male' | 'female'
 
   // Actions
   setMode: (mode: MatchMode) => void
@@ -82,6 +84,8 @@ export interface MatchState {
   // Preferences
   setSelectedInterests: (interests: string[]) => void
   setSelectedVibe: (vibe: string | null) => void
+  setSelectedCountry: (country: string) => void
+  setPreferSex: (sex: 'both' | 'male' | 'female') => void
 
   // Utils
   reset: () => void
@@ -103,6 +107,8 @@ const initialState = {
   localStream: null,
   selectedInterests: [],
   selectedVibe: null,
+  selectedCountry: 'worldwide',
+  preferSex: 'both' as 'both' | 'male' | 'female',
 }
 
 export const useMatchStore = create<MatchState>((set, get) => ({
@@ -134,14 +140,15 @@ export const useMatchStore = create<MatchState>((set, get) => ({
   },
 
   endMatch: () => {
-    const { localStream } = get()
-    if (localStream) {
-      localStream.getTracks().forEach((track) => track.stop())
-    }
+    // Note: Do NOT stop localStream tracks here. Track cleanup is handled
+    // by useWebRTC.disconnectAll() which is always called before endMatch().
+    // Stopping tracks here caused a race condition where the camera would
+    // briefly turn on then off when re-entering a match.
     set({
       matchId: null,
       status: 'ended',
       participants: [],
+      localParticipant: null,
       localStream: null,
       startTime: null,
     })
@@ -201,12 +208,8 @@ export const useMatchStore = create<MatchState>((set, get) => ({
   setLocalStream: (stream) => set({ localStream: stream }),
 
   toggleMute: () => {
-    const { localStream, isMuted, localParticipant } = get()
-    if (localStream) {
-      localStream.getAudioTracks().forEach((track) => {
-        track.enabled = isMuted
-      })
-    }
+    // Only update UI state. Track enabled/disabled is handled by useWebRTC.toggleAudio().
+    const { isMuted, localParticipant } = get()
     set({
       isMuted: !isMuted,
       localParticipant: localParticipant
@@ -216,12 +219,8 @@ export const useMatchStore = create<MatchState>((set, get) => ({
   },
 
   toggleVideo: () => {
-    const { localStream, isVideoOff, localParticipant } = get()
-    if (localStream) {
-      localStream.getVideoTracks().forEach((track) => {
-        track.enabled = isVideoOff
-      })
-    }
+    // Only update UI state. Track enabled/disabled is handled by useWebRTC.toggleVideo().
+    const { isVideoOff, localParticipant } = get()
     set({
       isVideoOff: !isVideoOff,
       localParticipant: localParticipant
@@ -241,6 +240,10 @@ export const useMatchStore = create<MatchState>((set, get) => ({
   setSelectedInterests: (interests) => set({ selectedInterests: interests }),
 
   setSelectedVibe: (vibe) => set({ selectedVibe: vibe }),
+
+  setSelectedCountry: (country) => set({ selectedCountry: country }),
+
+  setPreferSex: (sex) => set({ preferSex: sex }),
 
   reset: () => {
     const { localStream } = get()

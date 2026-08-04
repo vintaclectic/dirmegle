@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { motion } from 'framer-motion'
-import { ArrowLeft, Clock, WifiOff, Signal, Monitor, Mic, Video, Volume2, Layout } from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { ArrowLeft, Clock, WifiOff, Signal, Monitor, Mic, Video, Volume2, Layout, Camera, CameraOff, AlertTriangle, RefreshCw } from 'lucide-react'
 import { PrivacyShieldIndicator } from '@/components/match/PrivacyShieldIndicator'
 import { MatchControls } from '@/components/match/MatchControls'
 import { ChatPanel } from '@/components/match/ChatPanel'
@@ -15,10 +15,13 @@ import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { useMatchStore } from '@/stores/matchStore'
 import { useAuthStore } from '@/stores/authStore'
+import { useUserStore } from '@/stores/userStore'
 import { useWebRTC, type ConnectionQuality } from '@/hooks/useWebRTC'
+import { useSocket } from '@/hooks/useSocket'
 import { useGames } from '@/hooks/useGames'
 import { useChatEncryption } from '@/hooks/useChatEncryption'
 import { cn, formatDuration } from '@/lib/utils'
+import { playMatchJoin, playMatchDisconnect, playMatchSkip } from '@/lib/sounds'
 
 // Connection quality indicator component
 function ConnectionIndicator({ quality }: { quality: ConnectionQuality }) {
@@ -37,6 +40,27 @@ function ConnectionIndicator({ quality }: { quality: ConnectionQuality }) {
       <Icon size={14} />
       <span className="text-xs hidden sm:inline">{label}</span>
     </div>
+  )
+}
+
+// Simple video element for screen share streams (no mirroring, no avatar fallback)
+function ScreenShareVideo({ stream, className }: { stream: MediaStream; className?: string }) {
+  const videoRef = useRef<HTMLVideoElement>(null)
+
+  useEffect(() => {
+    if (videoRef.current && stream) {
+      videoRef.current.srcObject = stream
+    }
+  }, [stream])
+
+  return (
+    <video
+      ref={videoRef}
+      autoPlay
+      playsInline
+      muted
+      className={cn('w-full h-full object-contain bg-black', className)}
+    />
   )
 }
 
@@ -62,6 +86,9 @@ export function Match() {
     setLocalStream,
   } = useMatchStore()
 
+  // Socket - used by Skip to rejoin queue directly without re-subscribing to matchmaking events
+  const { emit: socketEmit } = useSocket()
+
   // Ref-based data message handler to break circular dep between useWebRTC and useChatEncryption
   const dataMessageHandlerRef = useRef<(fromUserId: string, data: any) => void>(() => {})
 
@@ -73,16 +100,22 @@ export function Match() {
   const {
     localStream,
     remoteStreams,
+    remoteScreenStreams,
     isConnecting,
     connectionQuality,
     error: webrtcError,
+    mediaPermission,
     toggleAudio,
     toggleVideo: toggleWebRTCVideo,
+    requestMediaPermissions,
     disconnectAll,
     broadcastMessage,
     startScreenShare,
     stopScreenShare,
+    switchDevice,
   } = useWebRTC({ autoConnect: true, onDataMessage: handleDataChannelMessage })
+
+  const [isRequestingMedia, setIsRequestingMedia] = useState(false)
 
   // Games hook - handles game socket events
   const {
@@ -187,6 +220,8 @@ export function Match() {
   }, [handleKeyExchange, decryptMessage, addMessage])
 
   const { events, dismissEvent, addXP, addKarma } = useKarmaPopups()
+  const recordMatchCompleted = useUserStore((s) => s.recordMatchCompleted)
+  const updateStats = useUserStore((s) => s.updateStats)
 
   const [matchDuration, setMatchDuration] = useState(0)
   const [showEndModal, setShowEndModal] = useState(false)
@@ -197,12 +232,45 @@ export function Match() {
   const [isScreenSharing, setIsScreenSharing] = useState(false)
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null)
 
+  // Refs for unmount cleanup (avoids stale closure in useEffect return)
+  const screenStreamRef = useRef<MediaStream | null>(null)
+  const isScreenSharingRef = useRef(false)
+  screenStreamRef.current = screenStream
+  isScreenSharingRef.current = isScreenSharing
+
+  // Device selection state
+  const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([])
+  const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([])
+  const [selectedAudioDevice, setSelectedAudioDevice] = useState<string>('')
+  const [selectedVideoDevice, setSelectedVideoDevice] = useState<string>('')
+
+  // Clean up screen share tracks on component unmount (browser back, forced nav, etc.)
+  useEffect(() => {
+    return () => {
+      if (isScreenSharingRef.current && screenStreamRef.current) {
+        screenStreamRef.current.getTracks().forEach(track => track.stop())
+        console.log('[Match] Screen share tracks stopped on unmount')
+      }
+    }
+  }, [])
+
   // Update local stream in store when it changes
   useEffect(() => {
     if (localStream) {
       setLocalStream(localStream)
     }
   }, [localStream, setLocalStream])
+
+  // Play sound when match connects
+  const prevStatusRef = useRef(status)
+  useEffect(() => {
+    if (status === 'connected' && prevStatusRef.current !== 'connected') {
+      playMatchJoin()
+    } else if (prevStatusRef.current === 'connected' && status !== 'connected') {
+      playMatchDisconnect()
+    }
+    prevStatusRef.current = status
+  }, [status])
 
   // Track match duration
   useEffect(() => {
@@ -308,27 +376,46 @@ export function Match() {
   }, [toggleWebRTCVideo, toggleVideo, isVideoOff, broadcastMessage])
 
   const handleSkip = useCallback(() => {
+    playMatchSkip()
+    // Clean up screen sharing before leaving
+    if (isScreenSharing && screenStream) {
+      stopScreenShare()
+      screenStream.getTracks().forEach(track => track.stop())
+      setScreenStream(null)
+      setIsScreenSharing(false)
+    }
     addKarma(-5, 'Skipped early')
+    recordMatchCompleted(matchDuration)
     destroyCryptoSession()
     disconnectAll()
     endMatch()
-    navigate('/lobby')
-  }, [addKarma, destroyCryptoSession, disconnectAll, endMatch, navigate])
+    // Tell server to leave match first, then navigate to lobby with autoQueue flag
+    socketEmit('match:leave' as any, undefined)
+    navigate('/lobby?autoQueue=1')
+  }, [isScreenSharing, screenStream, stopScreenShare, addKarma, matchDuration, recordMatchCompleted, destroyCryptoSession, disconnectAll, endMatch, socketEmit, navigate])
 
   const handleEndCall = useCallback(() => {
     setShowEndModal(true)
   }, [])
 
   const confirmEndCall = useCallback(() => {
+    // Clean up screen sharing before leaving
+    if (isScreenSharing && screenStream) {
+      stopScreenShare()
+      screenStream.getTracks().forEach(track => track.stop())
+      setScreenStream(null)
+      setIsScreenSharing(false)
+    }
     if (matchDuration > 60) {
       addXP(25, 'Completed match')
       addKarma(10, 'Good conversation')
     }
+    recordMatchCompleted(matchDuration)
     destroyCryptoSession()
     disconnectAll()
     endMatch()
     navigate('/lobby')
-  }, [matchDuration, addXP, addKarma, destroyCryptoSession, disconnectAll, endMatch, navigate])
+  }, [isScreenSharing, screenStream, stopScreenShare, matchDuration, addXP, addKarma, recordMatchCompleted, destroyCryptoSession, disconnectAll, endMatch, navigate])
 
   const handleStartGame = useCallback((gameType: string) => {
     console.log('[Match] Starting game via socket:', gameType)
@@ -342,8 +429,11 @@ export function Match() {
   const handleRateParticipant = useCallback((_participantId: string, rating: 'positive' | 'negative') => {
     if (rating === 'positive') {
       addXP(10, 'Positive rating given')
+      updateStats({ positiveRatings: useUserStore.getState().stats.positiveRatings + 1 })
+    } else {
+      updateStats({ negativeRatings: useUserStore.getState().stats.negativeRatings + 1 })
     }
-  }, [addXP])
+  }, [addXP, updateStats])
 
   // Handle report button click
   const handleReport = useCallback(() => {
@@ -399,10 +489,38 @@ export function Match() {
     }
   }, [isScreenSharing, screenStream, startScreenShare, stopScreenShare])
 
+  // Handle enabling camera/mic from the match page
+  const handleEnableMedia = useCallback(async () => {
+    setIsRequestingMedia(true)
+    try {
+      const result = await requestMediaPermissions()
+      if (result === 'granted') {
+        console.log('[Match] Media permissions granted, initializing...')
+        // The stream is already set by requestMediaPermissions
+      }
+    } finally {
+      setIsRequestingMedia(false)
+    }
+  }, [requestMediaPermissions])
+
   // Handle settings button click
   const handleOpenSettings = useCallback(() => {
     setShowSettingsModal(true)
   }, [])
+
+  // Clean up screen sharing when match ends for ANY reason
+  // (other user leaves, match:ended, participant_left, disconnect, etc.)
+  useEffect(() => {
+    if (status === 'connected') return
+
+    if (isScreenSharing && screenStream) {
+      stopScreenShare()
+      screenStream.getTracks().forEach(track => track.stop())
+      setScreenStream(null)
+      setIsScreenSharing(false)
+      console.log('[Match] Screen share auto-cleaned on status change:', status)
+    }
+  }, [status])
 
   // Redirect to lobby if not in a match
   useEffect(() => {
@@ -410,6 +528,60 @@ export function Match() {
       navigate('/lobby')
     }
   }, [status, navigate])
+
+  // Enumerate media devices when settings modal opens
+  useEffect(() => {
+    if (!showSettingsModal) return
+
+    const enumerateDevices = async () => {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices()
+        setAudioDevices(devices.filter(d => d.kind === 'audioinput'))
+        setVideoDevices(devices.filter(d => d.kind === 'videoinput'))
+
+        // Set current selections from active tracks
+        if (localStream) {
+          const audioTrack = localStream.getAudioTracks()[0]
+          const videoTrack = localStream.getVideoTracks()[0]
+          if (audioTrack) {
+            const settings = audioTrack.getSettings()
+            if (settings.deviceId) setSelectedAudioDevice(settings.deviceId)
+          }
+          if (videoTrack) {
+            const settings = videoTrack.getSettings()
+            if (settings.deviceId) setSelectedVideoDevice(settings.deviceId)
+          }
+        }
+      } catch (err) {
+        console.error('[Match] Failed to enumerate devices:', err)
+      }
+    }
+
+    enumerateDevices()
+
+    // Re-enumerate if devices change (e.g., user plugs in a webcam)
+    navigator.mediaDevices.addEventListener('devicechange', enumerateDevices)
+    return () => navigator.mediaDevices.removeEventListener('devicechange', enumerateDevices)
+  }, [showSettingsModal, localStream])
+
+  // Handle device switch
+  const handleSwitchAudioDevice = useCallback(async (deviceId: string) => {
+    setSelectedAudioDevice(deviceId)
+    try {
+      await switchDevice('audioinput', deviceId)
+    } catch (err) {
+      console.error('[Match] Failed to switch audio device:', err)
+    }
+  }, [switchDevice])
+
+  const handleSwitchVideoDevice = useCallback(async (deviceId: string) => {
+    setSelectedVideoDevice(deviceId)
+    try {
+      await switchDevice('videoinput', deviceId)
+    } catch (err) {
+      console.error('[Match] Failed to switch video device:', err)
+    }
+  }, [switchDevice])
 
   // Debug logging
   useEffect(() => {
@@ -480,6 +652,71 @@ export function Match() {
         </div>
       </header>
 
+      {/* Media permission banner - shown only when permission is denied or errored */}
+      <AnimatePresence>
+        {(mediaPermission === 'denied' || mediaPermission === 'error') && status === 'connected' && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="relative z-[200] shrink-0"
+          >
+            <div className={cn(
+              'px-6 py-3 flex items-center justify-between gap-4',
+              mediaPermission === 'denied'
+                ? 'bg-rose-500/10 border-b border-rose-500/20'
+                : 'bg-amber-500/10 border-b border-amber-500/20'
+            )}>
+              <div className="flex items-center gap-3">
+                {mediaPermission === 'denied' ? (
+                  <CameraOff size={18} className="text-rose-400 flex-shrink-0" />
+                ) : (
+                  <Camera size={18} className="text-amber-400 flex-shrink-0" />
+                )}
+                <div>
+                  <p className={cn(
+                    'text-sm font-medium',
+                    mediaPermission === 'denied' ? 'text-rose-300' : 'text-amber-300'
+                  )}>
+                    {mediaPermission === 'denied'
+                      ? 'Camera and microphone access was denied'
+                      : 'Camera and microphone not enabled'}
+                  </p>
+                  <p className="text-xs text-dark-400 mt-0.5">
+                    {mediaPermission === 'denied'
+                      ? 'You are in receive-only mode. Update your browser permissions to enable camera.'
+                      : 'Enable your camera and mic to share video with your match.'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 flex-shrink-0">
+                {mediaPermission !== 'denied' && (
+                  <motion.button
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={handleEnableMedia}
+                    disabled={isRequestingMedia}
+                    className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary-500/20 border border-primary-500/30 text-primary-300 text-sm font-medium hover:bg-primary-500/30 transition-colors disabled:opacity-50"
+                  >
+                    {isRequestingMedia ? (
+                      <>
+                        <RefreshCw size={14} className="animate-spin" />
+                        Requesting...
+                      </>
+                    ) : (
+                      <>
+                        <Camera size={14} />
+                        Enable Camera & Mic
+                      </>
+                    )}
+                  </motion.button>
+                )}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* ================================================================
           MAIN CANVAS - All panels float freely over this area
           ================================================================ */}
@@ -495,38 +732,38 @@ export function Match() {
           />
         </div>
 
-        {/* ---- LOCAL VIDEO (your camera) ---- */}
-        {localParticipant && (
+        {/* ---- LOCAL VIDEO (your camera) — always visible, falls back to user from authStore ---- */}
+        {(localParticipant || user) && (
           <DraggablePanel
             id="video-local"
-            title={`${localParticipant.username || 'You'} (You)`}
+            title={`${localParticipant?.username || user?.username || 'You'} (You)`}
             icon={<Video size={14} className="text-emerald-400" />}
             visible
             defaultSize={{ width: 280, height: 220 }}
             minSize={{ width: 180, height: 150 }}
             maxSize={{ width: 640, height: 480 }}
-            defaultPosition={{ x: 20, y: 20 }}
+            defaultPosition={{ x: 20, y: 120 }}
             resizable
             showMinimize
             contentClassName="overflow-hidden"
           >
             <VideoTile
               stream={localStream}
-              name={localParticipant.username}
-              tier={localParticipant.tier}
+              name={localParticipant?.username || user?.username || 'You'}
+              tier={localParticipant?.tier || user?.tier}
               isMuted={isMuted}
               isVideoOff={isVideoOff}
               isLocal
               size="full"
-              onPin={() => setPinnedParticipant(
+              onPin={localParticipant ? () => setPinnedParticipant(
                 pinnedParticipantId === localParticipant.id ? null : localParticipant.id
-              )}
+              ) : undefined}
               className="w-full h-full !rounded-none !min-h-0 !max-h-none"
             />
           </DraggablePanel>
         )}
 
-        {/* ---- REMOTE VIDEO(S) ---- */}
+        {/* ---- REMOTE VIDEO(S) — positioned to the right, separated from local ---- */}
         {participantsWithStreams.map((participant, index) => (
           <DraggablePanel
             key={participant.id}
@@ -538,8 +775,8 @@ export function Match() {
             minSize={{ width: 240, height: 180 }}
             maxSize={{ width: 960, height: 720 }}
             defaultPosition={{
-              x: Math.max(20, (window.innerWidth - 480) / 2),
-              y: 20 + (index * 30),
+              x: 320 + (index * 500),
+              y: 120,
             }}
             resizable
             showMinimize
@@ -562,6 +799,65 @@ export function Match() {
             />
           </DraggablePanel>
         ))}
+
+        {/* ---- LOCAL SCREEN SHARE — shown when user is sharing their screen ---- */}
+        {isScreenSharing && screenStream && (
+          <DraggablePanel
+            id="screen-local"
+            title="Your Screen"
+            icon={<Monitor size={14} className="text-primary-400" />}
+            visible
+            defaultSize={{ width: 560, height: 380 }}
+            minSize={{ width: 320, height: 220 }}
+            maxSize={{ width: 1200, height: 900 }}
+            defaultPosition={{ x: 20, y: 320 }}
+            resizable
+            showMinimize
+            onClose={handleShareScreen}
+            contentClassName="overflow-hidden"
+            headerActions={
+              <span className="text-xs text-primary-400 font-medium px-1.5 py-0.5 rounded bg-primary-500/15 animate-pulse">
+                LIVE
+              </span>
+            }
+          >
+            <ScreenShareVideo stream={screenStream} />
+          </DraggablePanel>
+        )}
+
+        {/* ---- REMOTE SCREEN SHARE(S) — one panel per remote peer sharing their screen ---- */}
+        {Array.from(remoteScreenStreams.entries()).map(([odificuserId, stream], index) => {
+          const participant = participants.find(
+            (p) => p.odificuserId === odificuserId || p.id === odificuserId
+          )
+          const displayName = participant?.username || 'Peer'
+          return (
+            <DraggablePanel
+              key={`screen-remote-${odificuserId}`}
+              id={`screen-remote-${odificuserId}`}
+              title={`${displayName}'s Screen`}
+              icon={<Monitor size={14} className="text-accent-400" />}
+              visible
+              defaultSize={{ width: 560, height: 380 }}
+              minSize={{ width: 320, height: 220 }}
+              maxSize={{ width: 1200, height: 900 }}
+              defaultPosition={{
+                x: 340 + (index * 40),
+                y: 320 + (index * 40),
+              }}
+              resizable
+              showMinimize
+              contentClassName="overflow-hidden"
+              headerActions={
+                <span className="text-xs text-accent-400 font-medium px-1.5 py-0.5 rounded bg-accent-500/15">
+                  SCREEN
+                </span>
+              }
+            >
+              <ScreenShareVideo stream={stream} />
+            </DraggablePanel>
+          )
+        })}
 
         {/* ---- CHAT PANEL (draggable, handled internally) ---- */}
         <ChatPanel
@@ -690,6 +986,58 @@ export function Match() {
         size="md"
       >
         <div className="space-y-6">
+          {/* Media Permission Notice */}
+          {!localStream && (
+            <div className={cn(
+              'p-4 rounded-xl border',
+              mediaPermission === 'denied'
+                ? 'bg-rose-500/10 border-rose-500/20'
+                : 'bg-amber-500/10 border-amber-500/20'
+            )}>
+              <div className="flex items-start gap-3">
+                {mediaPermission === 'denied' ? (
+                  <CameraOff size={20} className="text-rose-400 flex-shrink-0 mt-0.5" />
+                ) : (
+                  <AlertTriangle size={20} className="text-amber-400 flex-shrink-0 mt-0.5" />
+                )}
+                <div className="flex-1">
+                  <p className={cn(
+                    'text-sm font-medium',
+                    mediaPermission === 'denied' ? 'text-rose-300' : 'text-amber-300'
+                  )}>
+                    {mediaPermission === 'denied'
+                      ? 'Camera/mic permissions denied'
+                      : 'Camera and microphone not active'}
+                  </p>
+                  <p className="text-xs text-dark-400 mt-1">
+                    {mediaPermission === 'denied'
+                      ? 'To enable, click the camera icon in your browser address bar and allow access, then refresh.'
+                      : 'Click below to enable your camera and microphone for this match.'}
+                  </p>
+                  {mediaPermission !== 'denied' && (
+                    <button
+                      onClick={handleEnableMedia}
+                      disabled={isRequestingMedia}
+                      className="mt-2 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-primary-500/20 border border-primary-500/30 text-primary-300 text-xs font-medium hover:bg-primary-500/30 transition-colors disabled:opacity-50"
+                    >
+                      {isRequestingMedia ? (
+                        <>
+                          <RefreshCw size={12} className="animate-spin" />
+                          Requesting...
+                        </>
+                      ) : (
+                        <>
+                          <Camera size={12} />
+                          Enable Camera & Mic
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Audio Settings */}
           <div>
             <h4 className="text-sm font-medium text-dark-300 mb-3 flex items-center gap-2">
@@ -701,16 +1049,36 @@ export function Match() {
                 <span className="text-sm text-white">Microphone</span>
                 <button
                   onClick={handleToggleMute}
+                  disabled={!localStream}
                   className={cn(
                     'px-3 py-1.5 rounded-lg text-sm font-medium transition-colors',
-                    isMuted
-                      ? 'bg-rose-500/20 text-rose-400'
-                      : 'bg-emerald-500/20 text-emerald-400'
+                    !localStream
+                      ? 'bg-dark-700 text-dark-500 cursor-not-allowed'
+                      : isMuted
+                        ? 'bg-rose-500/20 text-rose-400'
+                        : 'bg-emerald-500/20 text-emerald-400'
                   )}
                 >
-                  {isMuted ? 'Muted' : 'Active'}
+                  {!localStream ? 'No stream' : isMuted ? 'Muted' : 'Active'}
                 </button>
               </div>
+              {/* Microphone device selector */}
+              {audioDevices.length > 0 && (
+                <div className="p-3 rounded-xl bg-dark-800/50">
+                  <label className="text-xs text-dark-400 mb-1.5 block">Microphone Source</label>
+                  <select
+                    value={selectedAudioDevice}
+                    onChange={(e) => handleSwitchAudioDevice(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-dark-700 border border-dark-600 text-sm text-white focus:outline-none focus:border-primary-500 transition-colors appearance-none cursor-pointer"
+                  >
+                    {audioDevices.map((device) => (
+                      <option key={device.deviceId} value={device.deviceId}>
+                        {device.label || `Microphone ${audioDevices.indexOf(device) + 1}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="flex items-center justify-between p-3 rounded-xl bg-dark-800/50">
                 <div className="flex items-center gap-2">
                   <Volume2 size={16} className="text-dark-400" />
@@ -738,16 +1106,36 @@ export function Match() {
                 <span className="text-sm text-white">Camera</span>
                 <button
                   onClick={handleToggleVideo}
+                  disabled={!localStream}
                   className={cn(
                     'px-3 py-1.5 rounded-lg text-sm font-medium transition-colors',
-                    isVideoOff
-                      ? 'bg-rose-500/20 text-rose-400'
-                      : 'bg-emerald-500/20 text-emerald-400'
+                    !localStream
+                      ? 'bg-dark-700 text-dark-500 cursor-not-allowed'
+                      : isVideoOff
+                        ? 'bg-rose-500/20 text-rose-400'
+                        : 'bg-emerald-500/20 text-emerald-400'
                   )}
                 >
-                  {isVideoOff ? 'Off' : 'On'}
+                  {!localStream ? 'No stream' : isVideoOff ? 'Off' : 'On'}
                 </button>
               </div>
+              {/* Camera device selector */}
+              {videoDevices.length > 0 && (
+                <div className="p-3 rounded-xl bg-dark-800/50">
+                  <label className="text-xs text-dark-400 mb-1.5 block">Camera Source</label>
+                  <select
+                    value={selectedVideoDevice}
+                    onChange={(e) => handleSwitchVideoDevice(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-dark-700 border border-dark-600 text-sm text-white focus:outline-none focus:border-primary-500 transition-colors appearance-none cursor-pointer"
+                  >
+                    {videoDevices.map((device) => (
+                      <option key={device.deviceId} value={device.deviceId}>
+                        {device.label || `Camera ${videoDevices.indexOf(device) + 1}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="flex items-center justify-between p-3 rounded-xl bg-dark-800/50">
                 <div className="flex items-center gap-2">
                   <Monitor size={16} className="text-dark-400" />

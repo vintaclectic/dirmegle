@@ -35,6 +35,21 @@ function runMigrations(database: Database.Database): void {
       check: `SELECT COUNT(*) as count FROM pragma_table_info('users') WHERE name = 'github_id'`,
       migrate: `ALTER TABLE users ADD COLUMN github_id TEXT`,
       description: 'Add github_id column to users'
+    },
+    {
+      check: `SELECT COUNT(*) as count FROM pragma_table_info('users') WHERE name = 'sex'`,
+      migrate: `ALTER TABLE users ADD COLUMN sex TEXT DEFAULT NULL`,
+      description: 'Add sex column to users'
+    },
+    {
+      check: `SELECT COUNT(*) as count FROM pragma_table_info('users') WHERE name = 'country'`,
+      migrate: `ALTER TABLE users ADD COLUMN country TEXT DEFAULT NULL`,
+      description: 'Add country column to users'
+    },
+    {
+      check: `SELECT COUNT(*) as count FROM pragma_table_info('users') WHERE name = 'country_code'`,
+      migrate: `ALTER TABLE users ADD COLUMN country_code TEXT DEFAULT NULL`,
+      description: 'Add country_code column to users'
     }
   ];
 

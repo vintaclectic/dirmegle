@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ArrowRight, Settings, AlertCircle, LogIn, LogOut, User, UserPlus, Palette, HelpCircle, BookOpen, Shield, ShieldCheck, FileText, Sparkles, RefreshCw } from 'lucide-react'
+import { ArrowRight, Settings, AlertCircle, LogIn, LogOut, User, UserPlus, Palette, HelpCircle, BookOpen, Shield, ShieldCheck, FileText, Sparkles, RefreshCw, Globe2, Users, MapPin } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Logo } from '@/components/ui/Logo'
 import { Card } from '@/components/ui/Card'
@@ -12,7 +12,9 @@ import { ModeSelector } from '@/components/lobby/ModeSelector'
 import { InterestTags } from '@/components/lobby/InterestTags'
 import { VibeSelector } from '@/components/lobby/VibeSelector'
 import { MatchmakingStatus } from '@/components/lobby/MatchmakingStatus'
+import { CountrySelector, COUNTRIES } from '@/components/ui/CountrySelector'
 import { OnlineUsersCounter } from '@/components/lobby/OnlineUsersCounter'
+import { MediaPermissionPrompt } from '@/components/lobby/MediaPermissionPrompt'
 import { NotificationDropdown } from '@/components/notifications/NotificationDropdown'
 import { AppearanceModal } from '@/components/AppearanceModal'
 import { PrivacySettingsModal } from '@/components/PrivacySettingsModal'
@@ -21,20 +23,40 @@ import { useMatchStore } from '@/stores/matchStore'
 import { useUserStore } from '@/stores/userStore'
 import { useAuthStore } from '@/stores/authStore'
 import { useMatchmaking } from '@/hooks/useMatchmaking'
+import { cn } from '@/lib/utils'
+import { unlockAudio } from '@/lib/sounds'
+import { setPreAcquiredStream } from '@/hooks/useWebRTC'
 import { SparkleEffect, GlowOrb, ParticleField } from '@/components/effects'
 
 export function Lobby() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { user, isAuthenticated, logout } = useAuthStore()
-  const { karma, level, xp, xpToNextLevel, tier } = useUserStore()
-  const { mode, setMode, selectedInterests, setSelectedInterests, selectedVibe, setSelectedVibe, status, matchId } = useMatchStore()
+  const { karma, level, xp, xpToNextLevel, tier, stats, sessionActivity } = useUserStore()
+  const { mode, setMode, selectedInterests, setSelectedInterests, selectedVibe, setSelectedVibe, selectedCountry, setSelectedCountry, preferSex, setPreferSex, status, matchId } = useMatchStore()
   const { isQueuing, queueStatus, error, joinQueue, leaveQueue, forceReset } = useMatchmaking()
   const { openLogin, openRegister } = useAuthModal()
 
   const [showSettingsMenu, setShowSettingsMenu] = useState(false)
   const [showAppearanceModal, setShowAppearanceModal] = useState(false)
   const [showPrivacyModal, setShowPrivacyModal] = useState(false)
+  const [showMediaPrompt, setShowMediaPrompt] = useState(false)
   const settingsMenuRef = useRef<HTMLDivElement>(null)
+
+  // Auto-queue when arriving from a skip (Next button)
+  useEffect(() => {
+    if (searchParams.get('autoQueue') === '1' && isAuthenticated && !isQueuing) {
+      // Small delay to let socket reconnect and server clear match state
+      const t = setTimeout(() => {
+        setShowMediaPrompt(false)
+        doJoinQueue()
+        // Remove the param from URL without re-rendering
+        navigate('/lobby', { replace: true })
+      }, 800)
+      return () => clearTimeout(t)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, isAuthenticated])
 
   // Navigate to match page when match is found
   useEffect(() => {
@@ -68,7 +90,21 @@ export function Lobby() {
     }
   }
 
+  // Actually join the matchmaking queue
+  const doJoinQueue = () => {
+    console.log('[Lobby] Calling joinQueue with mode:', mode)
+    joinQueue({
+      mode,
+      interests: selectedInterests,
+      vibe: selectedVibe || undefined,
+      preferCountry: selectedCountry || 'worldwide',
+      preferSex: preferSex || 'both',
+    })
+  }
+
   const handleStartMatching = () => {
+    // Unlock Web Audio on user gesture (required by mobile browsers)
+    unlockAudio()
     console.log('[Lobby] Start Matching clicked')
     console.log('[Lobby] isAuthenticated:', isAuthenticated)
     console.log('[Lobby] isQueuing:', isQueuing)
@@ -80,12 +116,24 @@ export function Lobby() {
       return
     }
 
-    console.log('[Lobby] Calling joinQueue with mode:', mode)
-    joinQueue({
-      mode,
-      interests: selectedInterests,
-      vibe: selectedVibe || undefined,
-    })
+    // Show camera/mic permission prompt before matching
+    console.log('[Lobby] Opening media permission prompt')
+    setShowMediaPrompt(true)
+  }
+
+  // Called when user grants media permissions in the prompt.
+  // The stream is stored globally so useWebRTC in Match.tsx can reuse it
+  // without re-calling getUserMedia (camera stays on seamlessly).
+  const handleMediaPermissionGranted = (stream: MediaStream) => {
+    setPreAcquiredStream(stream)
+    setShowMediaPrompt(false)
+    doJoinQueue()
+  }
+
+  // Called when user wants to continue without camera/mic
+  const handleContinueWithoutMedia = () => {
+    setShowMediaPrompt(false)
+    doJoinQueue()
   }
 
   return (
@@ -354,11 +402,15 @@ export function Lobby() {
                     <div className="text-xs text-dark-400">Karma</div>
                   </div>
                   <div className="text-center">
-                    <div className="text-xl font-bold text-white">127</div>
+                    <div className="text-xl font-bold text-white">{stats.totalMatches.toLocaleString()}</div>
                     <div className="text-xs text-dark-400">Matches</div>
                   </div>
                   <div className="text-center">
-                    <div className="text-xl font-bold text-white">4.8</div>
+                    <div className="text-xl font-bold text-white">
+                      {stats.positiveRatings + stats.negativeRatings > 0
+                        ? ((stats.positiveRatings / (stats.positiveRatings + stats.negativeRatings)) * 5).toFixed(1)
+                        : '5.0'}
+                    </div>
                     <div className="text-xs text-dark-400">Rating</div>
                   </div>
                 </div>
@@ -373,19 +425,28 @@ export function Lobby() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-dark-400 text-sm">Matches</span>
-                  <span className="text-white font-medium">5</span>
+                  <span className="text-white font-medium">{sessionActivity.matches}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-dark-400 text-sm">Time Connected</span>
-                  <span className="text-white font-medium">47 min</span>
+                  <span className="text-white font-medium">
+                    {sessionActivity.timeConnected >= 3600
+                      ? `${Math.floor(sessionActivity.timeConnected / 3600)}h ${Math.floor((sessionActivity.timeConnected % 3600) / 60)}m`
+                      : `${Math.floor(sessionActivity.timeConnected / 60)} min`}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-dark-400 text-sm">XP Earned</span>
-                  <span className="text-gold-400 font-medium">+320</span>
+                  <span className="text-gold-400 font-medium">+{sessionActivity.xpEarned}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-dark-400 text-sm">Karma</span>
-                  <span className="text-emerald-400 font-medium">+45</span>
+                  <span className={cn(
+                    'font-medium',
+                    sessionActivity.karmaEarned >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                  )}>
+                    {sessionActivity.karmaEarned >= 0 ? '+' : ''}{sessionActivity.karmaEarned}
+                  </span>
                 </div>
               </div>
             </Card>
@@ -439,6 +500,140 @@ export function Lobby() {
                 selectedVibe={selectedVibe}
                 onSelectVibe={setSelectedVibe}
               />
+            </Card>
+
+            {/* Match Preferences -- Country + Gender */}
+            <Card variant="glass" padding="lg" className="border-gold-500/10">
+              <div className="flex items-center gap-2 mb-5">
+                <div className="w-8 h-8 rounded-lg bg-gold-500/15 flex items-center justify-center">
+                  <Globe2 size={16} className="text-gold-400" />
+                </div>
+                <h3 className="text-lg font-semibold bg-gradient-to-r from-gold-300 to-gold-400 bg-clip-text text-transparent">
+                  Match Preferences
+                </h3>
+              </div>
+
+              <div className="space-y-6">
+                {/* Country preference */}
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <label className="text-sm font-medium text-dark-300">Country</label>
+                    {selectedCountry && selectedCountry !== 'worldwide' && (
+                      <motion.button
+                        whileHover={{ scale: 1.05 }}
+                        whileTap={{ scale: 0.95 }}
+                        onClick={() => setSelectedCountry('worldwide')}
+                        className="text-xs text-dark-400 hover:text-gold-300 transition-colors"
+                      >
+                        Clear (Worldwide)
+                      </motion.button>
+                    )}
+                  </div>
+
+                  {/* Worldwide pill + country selector */}
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-2">
+                      <motion.button
+                        whileHover={{ scale: 1.02 }}
+                        whileTap={{ scale: 0.98 }}
+                        type="button"
+                        onClick={() => setSelectedCountry('worldwide')}
+                        className={cn(
+                          'flex items-center justify-center gap-2 py-3 px-4 rounded-xl border transition-all text-sm font-medium',
+                          !selectedCountry || selectedCountry === 'worldwide'
+                            ? 'bg-gradient-to-r from-gold-500/25 to-gold-400/15 border-gold-500/50 text-gold-300 shadow-[0_0_16px_rgba(234,179,8,0.12)]'
+                            : 'bg-dark-800/60 border-dark-600 text-dark-400 hover:border-dark-500 hover:text-dark-200'
+                        )}
+                      >
+                        <Globe2 size={15} />
+                        Worldwide
+                      </motion.button>
+                      <motion.button
+                        whileHover={{ scale: 1.02 }}
+                        whileTap={{ scale: 0.98 }}
+                        type="button"
+                        onClick={() => {
+                          if (!selectedCountry || selectedCountry === 'worldwide') {
+                            setSelectedCountry('')
+                          }
+                        }}
+                        className={cn(
+                          'flex items-center justify-center gap-2 py-3 px-4 rounded-xl border transition-all text-sm font-medium',
+                          selectedCountry && selectedCountry !== 'worldwide'
+                            ? 'bg-gradient-to-r from-gold-500/25 to-gold-400/15 border-gold-500/50 text-gold-300 shadow-[0_0_16px_rgba(234,179,8,0.12)]'
+                            : 'bg-dark-800/60 border-dark-600 text-dark-400 hover:border-dark-500 hover:text-dark-200'
+                        )}
+                      >
+                        {selectedCountry && selectedCountry !== 'worldwide'
+                          ? (() => {
+                              const c = COUNTRIES.find(x => x.code === selectedCountry)
+                              return <><span className="text-base">{c?.flag}</span><span>{c?.name || selectedCountry}</span></>
+                            })()
+                          : <><MapPin size={15} /><span>Specific Country</span></>
+                        }
+                      </motion.button>
+                    </div>
+
+                    {/* Show country dropdown only when "specific" is active */}
+                    <AnimatePresence>
+                      {selectedCountry !== 'worldwide' && (
+                        <motion.div
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          exit={{ opacity: 0, height: 0 }}
+                        >
+                          <CountrySelector
+                            value={selectedCountry || ''}
+                            onChange={(code) => setSelectedCountry(code || 'worldwide')}
+                            placeholder="Type to search a country..."
+                          />
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+
+                  <p className="mt-2 text-xs text-dark-500">
+                    {!selectedCountry || selectedCountry === 'worldwide'
+                      ? 'Matching with users from all countries'
+                      : `Only matching with users from ${COUNTRIES.find(c => c.code === selectedCountry)?.name || selectedCountry}`}
+                  </p>
+                </div>
+
+                {/* Divider */}
+                <div className="h-px bg-gold-500/10" />
+
+                {/* Gender preference */}
+                <div>
+                  <div className="flex items-center gap-2 mb-3">
+                    <Users size={14} className="text-dark-400" />
+                    <label className="text-sm font-medium text-dark-300">Prefer to match with</label>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {([
+                      { value: 'both' as const, label: 'Everyone', icon: '\u{1F465}' },
+                      { value: 'male' as const, label: 'Males', icon: '\u2642' },
+                      { value: 'female' as const, label: 'Females', icon: '\u2640' },
+                    ]).map((opt) => (
+                      <motion.button
+                        key={opt.value}
+                        whileHover={{ scale: 1.03 }}
+                        whileTap={{ scale: 0.97 }}
+                        type="button"
+                        onClick={() => setPreferSex(opt.value)}
+                        className={cn(
+                          'flex flex-col items-center gap-1.5 py-3 px-2 rounded-xl border transition-all text-sm font-medium',
+                          preferSex === opt.value
+                            ? 'bg-gradient-to-b from-gold-500/25 to-gold-400/10 border-gold-500/50 text-gold-300 shadow-[0_0_16px_rgba(234,179,8,0.10)]'
+                            : 'bg-dark-800/60 border-dark-600 text-dark-400 hover:border-dark-500 hover:text-dark-300'
+                        )}
+                      >
+                        <span className="text-xl leading-none">{opt.icon}</span>
+                        <span className="text-xs">{opt.label}</span>
+                      </motion.button>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </Card>
 
             {/* Interest tags */}
@@ -510,6 +705,14 @@ export function Lobby() {
       <PrivacySettingsModal
         isOpen={showPrivacyModal}
         onClose={() => setShowPrivacyModal(false)}
+      />
+
+      {/* Media Permission Prompt - shown before matching */}
+      <MediaPermissionPrompt
+        isOpen={showMediaPrompt}
+        onClose={() => setShowMediaPrompt(false)}
+        onPermissionGranted={handleMediaPermissionGranted}
+        onContinueWithout={handleContinueWithoutMedia}
       />
     </div>
   )

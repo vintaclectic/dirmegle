@@ -5,7 +5,9 @@ import { ArrowLeft, Mail, Lock, User } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Logo } from '@/components/ui/Logo'
+import { CountrySelector } from '@/components/ui/CountrySelector'
 import { useAuthStore } from '@/stores/authStore'
+import { cn } from '@/lib/utils'
 
 type AuthMode = 'login' | 'register'
 
@@ -21,6 +23,9 @@ export function Auth() {
   const [password, setPassword] = useState('')
   const [username, setUsername] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [sex, setSex] = useState<'male' | 'female' | ''>('')
+  const [country, setCountry] = useState('')
+  const [countryCode, setCountryCode] = useState('')
   const [localError, setLocalError] = useState<string | null>(null)
 
   // Redirect if already authenticated
@@ -53,13 +58,21 @@ export function Auth() {
         setLocalError('Username must be at least 3 characters')
         return
       }
+      if (!sex) {
+        setLocalError('Please select your sex')
+        return
+      }
+      if (!countryCode) {
+        setLocalError('Please select your country')
+        return
+      }
     }
 
     try {
       if (mode === 'login') {
         await login(email, password)
       } else {
-        await register(username, email, password)
+        await register(username, email, password, sex as 'male' | 'female', country, countryCode)
       }
       navigate('/lobby')
     } catch (err) {
@@ -137,6 +150,54 @@ export function Auth() {
                     placeholder="Choose a username"
                     leftIcon={<User size={18} />}
                     required
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <AnimatePresence mode="wait">
+              {mode === 'register' && (
+                <motion.div
+                  key="sex-country"
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  className="space-y-4"
+                >
+                  {/* Sex selector */}
+                  <div>
+                    <label className="block text-sm font-medium text-dark-300 mb-1.5">
+                      Sex <span className="text-rose-400">*</span>
+                    </label>
+                    <div className="grid grid-cols-2 gap-3">
+                      {(['male', 'female'] as const).map((s) => (
+                        <motion.button
+                          key={s}
+                          type="button"
+                          whileHover={{ scale: 1.02 }}
+                          whileTap={{ scale: 0.98 }}
+                          onClick={() => setSex(s)}
+                          className={cn(
+                            'flex items-center justify-center gap-2 py-3 rounded-xl border transition-all font-medium text-sm',
+                            sex === s
+                              ? 'bg-gold-500/20 border-gold-500/60 text-gold-300 shadow-[0_0_0_2px_rgba(234,179,8,0.15)]'
+                              : 'bg-dark-800 border-dark-600 text-dark-400 hover:border-dark-500 hover:text-dark-200'
+                          )}
+                        >
+                          <span className="text-lg">{s === 'male' ? '\u2642' : '\u2640'}</span>
+                          <span className="capitalize">{s}</span>
+                        </motion.button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Country selector */}
+                  <CountrySelector
+                    label="Country"
+                    required
+                    value={countryCode}
+                    onChange={(code, name) => { setCountryCode(code); setCountry(name) }}
+                    placeholder="Select your country"
                   />
                 </motion.div>
               )}
