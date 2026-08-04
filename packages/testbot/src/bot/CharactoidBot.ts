@@ -5,6 +5,7 @@
  */
 
 import { io, Socket } from 'socket.io-client'
+import type { MatchMode } from '@dirmegle/shared'
 import type { AppConfig, BotConfig, PersonaConfig } from './BotConfig.js'
 import { getRandomPersona } from '../ai/PersonaManager.js'
 import { ConversationEngine } from '../ai/ConversationEngine.js'
@@ -29,6 +30,11 @@ function generateEmail(username: string, id: number): string {
   return `${username}${id}@${domains[id % domains.length]}`
 }
 
+/**
+ * All bots join the queue independently — no serialization.
+ * This ensures a human user always finds a match instantly.
+ */
+
 export class CharactoidBot {
   private socket: Socket | null = null
   private config: BotConfig
@@ -50,12 +56,14 @@ export class CharactoidBot {
   private matchedUserId: string | null = null
   private openerTimeout: ReturnType<typeof setTimeout> | null = null
   private ttsInProgress = false
+  /** The matchmaking queue this host serves. */
+  private readonly mode: MatchMode
 
   private get label(): string {
     return `Bot:${this.config.persona.name}#${this.config.id}`
   }
 
-  constructor(id: number, appConfig: AppConfig, wrtc: WrtcModule) {
+  constructor(id: number, appConfig: AppConfig, wrtc: WrtcModule, mode: MatchMode = 'solo') {
     const persona = getRandomPersona()
     this.config = {
       id,
@@ -66,6 +74,9 @@ export class CharactoidBot {
     }
     this.appConfig = appConfig
     this.wrtc = wrtc
+    // A host is summoned for a specific starving queue; it must join THAT queue
+    // or it can never pair with the human it was summoned for.
+    this.mode = mode
 
     this.conversationEngine = new ConversationEngine(persona, appConfig.openaiApiKey)
     this.ttsEngine = new TTSEngine(appConfig.openaiApiKey, persona.ttsVoice, appConfig.ttsEnabled)
@@ -74,13 +85,25 @@ export class CharactoidBot {
   async start(): Promise<void> {
     console.log(`[${this.label}] Starting with persona: ${this.config.persona.name} (${this.config.persona.personality.slice(0, 50)}...)`)
 
-    await this.authenticate()
+    await this.authenticateWithRetry()
     if (!this.config.token) {
-      console.error(`[${this.label}] Failed to authenticate`)
+      console.error(`[${this.label}] Failed to authenticate after all retries`)
       return
     }
 
     this.connect()
+  }
+
+  /** Authenticate with exponential backoff retry (handles API not being ready yet) */
+  private async authenticateWithRetry(maxRetries = 10): Promise<void> {
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      await this.authenticate()
+      if (this.config.token) return // Success
+
+      const delay = Math.min(1000 * Math.pow(2, attempt - 1), 30000) // 1s, 2s, 4s, 8s... max 30s
+      console.log(`[${this.label}] Auth attempt ${attempt}/${maxRetries} failed, retrying in ${delay / 1000}s...`)
+      await new Promise(resolve => setTimeout(resolve, delay))
+    }
   }
 
   private async authenticate(): Promise<void> {
@@ -104,6 +127,18 @@ export class CharactoidBot {
       }
 
       // Register with the human-like username
+      const sexOptions: Array<'male' | 'female'> = ['male', 'female']
+      const countryOptions = [
+        { name: 'United States', code: 'US' },
+        { name: 'United Kingdom', code: 'GB' },
+        { name: 'Canada', code: 'CA' },
+        { name: 'Australia', code: 'AU' },
+        { name: 'Germany', code: 'DE' },
+        { name: 'France', code: 'FR' },
+      ]
+      const randomSex = sexOptions[this.config.id % 2]
+      const randomCountry = countryOptions[this.config.id % countryOptions.length]
+
       const registerRes = await fetch(`${this.appConfig.apiUrl}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -111,6 +146,9 @@ export class CharactoidBot {
           username: this.config.username,
           email,
           password,
+          sex: randomSex,
+          country: randomCountry.name,
+          countryCode: randomCountry.code,
         }),
       })
       const registerData = await registerRes.json()
@@ -123,7 +161,7 @@ export class CharactoidBot {
         console.error(`[${this.label}] Auth failed:`, registerData.error)
       }
     } catch (error) {
-      console.error(`[${this.label}] Auth error:`, error)
+      console.error(`[${this.label}] Auth error:`, (error as Error).message)
     }
   }
 
@@ -140,7 +178,9 @@ export class CharactoidBot {
 
     this.socket.on('connect', () => {
       console.log(`[${this.label}] Connected to signaling server`)
-      this.joinQueue()
+      // Delay before joining queue — give the server time to finish its onConnect handler
+      // (which clears stale queues, sets up user state, etc.)
+      setTimeout(() => this.joinQueue(), 500)
     })
 
     this.socket.on('disconnect', (reason) => {
@@ -160,8 +200,15 @@ export class CharactoidBot {
 
     this.socket.on('matchmaking:error', (data: any) => {
       console.error(`[${this.label}] Matchmaking error: ${data.code} - ${data.message}`)
-      // Retry joining queue after error
       this.isInQueue = false
+
+      // If stuck in IN_MATCH state, force-leave the match first
+      if (data.code === 'IN_MATCH' && this.socket) {
+        console.log(`[${this.label}] Forcing match leave to clear stale state...`)
+        this.socket.emit('match:leave')
+        this.cleanupMatch()
+      }
+
       setTimeout(() => this.joinQueue(), 3000)
     })
 
@@ -198,6 +245,10 @@ export class CharactoidBot {
 
     this.socket.on('match:participant_left', (data: any) => {
       console.log(`[${this.label}] Participant left: ${data?.odificuserId}`)
+      // Leave the match from our side too, so server clears our IN_MATCH state
+      if (this.socket) {
+        this.socket.emit('match:leave')
+      }
       this.cleanupMatch()
       setTimeout(() => this.joinQueue(), 2000)
     })
@@ -364,7 +415,7 @@ export class CharactoidBot {
     console.log(`[${this.label}] Joining matchmaking queue...`)
 
     this.socket.emit('matchmaking:join', {
-      mode: 'solo',
+      mode: this.mode,
       interests: this.config.persona.interests.slice(0, 3),
       vibe: 'casual',
     })
