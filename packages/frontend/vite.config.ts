@@ -39,6 +39,7 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 4502,
     strictPort: true,
+    allowedHosts: ['dirmegle.com', 'www.dirmegle.com', 'localhost', '127.0.0.1'],
     proxy: {
       '/api': {
         target: 'http://localhost:4500',
@@ -55,6 +56,11 @@ export default defineConfig({
     port: 4502,
     host: '0.0.0.0',
     strictPort: true,
+    // The Cloudflare tunnel forwards the original Host header, so preview sees
+    // `dirmegle.com` rather than localhost. Vite's default host check answers
+    // "Blocked request" to anything it wasn't told about — which would make the
+    // live site a blank error page while every service underneath was healthy.
+    allowedHosts: ['dirmegle.com', 'www.dirmegle.com', 'localhost', '127.0.0.1'],
     proxy: {
       '/api': {
         target: 'http://localhost:4500',
