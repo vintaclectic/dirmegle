@@ -60,8 +60,17 @@ silently creates `api.dirmegle.com.vintaclectic.com` in the wrong zone. (That
 stray record was created during verification and has been **deleted**; nothing
 was left behind.)
 
-Right now `https://dirmegle.com` hangs: Cloudflare is proxying, but there is no
-origin behind it.
+Right now `https://dirmegle.com` returns **200 with a GoDaddy parking page**,
+not our app. This is the failure mode to watch for, because "200 OK" looks like
+success in a smoke test. Check the title, never just the status code:
+
+```bash
+curl -s https://dirmegle.com | grep -o '<title>[^<]*</title>'
+# parked (wrong):  <title>dirmegle.com</title>
+# ours   (right):  <title>Dirmegle - Free Random Video Chat | ...</title>
+```
+
+The CNAME records below replace that parking origin with the tunnel.
 
 ### To finish it, pick one:
 

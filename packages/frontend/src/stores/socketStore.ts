@@ -18,7 +18,15 @@ interface SocketState {
   off: (event: string, callback?: (...args: unknown[]) => void) => void
 }
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://localhost:4501'
+// An EMPTY VITE_SOCKET_URL means "same origin" — the single-origin deploy where
+// the tunnel serves the page and proxies /socket.io to the signaling server.
+// It must NOT collapse to the localhost default: empty is falsy, so a plain
+// `||` would ship a production bundle pointing every user at their OWN machine.
+// The socket would never connect and the queue would spin forever, while every
+// server-side health check reported green. Only an UNDEFINED var (local dev,
+// no .env) falls back to localhost.
+const SOCKET_URL =
+  import.meta.env.VITE_SOCKET_URL ?? 'http://localhost:4501'
 
 export const useSocketStore = create<SocketState>((set, get) => ({
   socket: null,

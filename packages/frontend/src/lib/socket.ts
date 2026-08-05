@@ -1,6 +1,8 @@
 import { io, Socket } from 'socket.io-client'
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://localhost:4501'
+// Empty means same-origin (the tunnel proxies /socket.io). See socketStore.ts —
+// `||` would turn that empty into localhost and point users at their own machine.
+const SOCKET_URL = import.meta.env.VITE_SOCKET_URL ?? 'http://localhost:4501'
 
 export interface SocketConfig {
   token?: string

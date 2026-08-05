@@ -7,7 +7,9 @@ import { KarmaTokenStore } from '../lib/blindSignature'
 import { useUserStore } from '../stores/userStore'
 import { useAuthStore } from '../stores/authStore'
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4500'
+// Empty means same-origin (the tunnel proxies /api). See socketStore.ts — `||`
+// would turn that empty into localhost and point users at their own machine.
+const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:4500'
 
 export function useKarmaRedemption() {
   const [isRedeeming, setIsRedeeming] = useState(false)
