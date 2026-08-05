@@ -10,11 +10,19 @@ build/
 out/
 
 # Environment
+# Catch-all FIRST: any .env variant (.env.backup-*, .env.save, .env.prod, a
+# stray editor copy) is ignored by default. Named entries alone are not enough
+# — a public repo only has to leak a backup file once.
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+*.env
+!.env.example
+
+# Credentials of any kind
+*.key
+*.pem
+*.p12
+*.pfx
 
 # Database
 *.db
