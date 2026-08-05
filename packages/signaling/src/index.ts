@@ -31,9 +31,28 @@ const app = Fastify({
       },
 });
 
+/**
+ * Allowed browser origins.
+ *
+ * Production hosts are hardcoded alongside FRONTEND_ORIGIN on purpose: this is
+ * the signaling server, so if CORS refuses the real site NOBODY matches with
+ * anybody — the queue just spins forever while /health reports "ok". Relying on
+ * a single env var being set correctly is too fragile for that failure mode.
+ */
+const ALLOWED_ORIGINS = [
+  FRONTEND_ORIGIN,
+  'https://dirmegle.com',
+  'https://www.dirmegle.com',
+  'http://localhost:4502',
+  ...(process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+];
+
 // Register CORS
 await app.register(cors, {
-  origin: [FRONTEND_ORIGIN, 'http://localhost:4502'],
+  origin: ALLOWED_ORIGINS,
   methods: ['GET', 'POST'],
   credentials: true,
 });
@@ -41,7 +60,7 @@ await app.register(cors, {
 // Create Socket.IO server
 const io: SignalingServer = new Server(app.server, {
   cors: {
-    origin: [FRONTEND_ORIGIN, 'http://localhost:4502'],
+    origin: ALLOWED_ORIGINS,
     methods: ['GET', 'POST'],
     credentials: true,
   },

@@ -3,6 +3,12 @@
  * Main entry point for the Fastify backend
  */
 
+// MUST STAY THE FIRST IMPORT. Modules below (services/billing.ts,
+// routes/ice.ts) snapshot process.env into consts at module top-level, and ESM
+// evaluates imports in order — so the .env has to be loaded by an *imported
+// module*, not by a statement in this file, which would run too late.
+import { assertProductionSecrets } from './env.js';
+
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
@@ -25,6 +31,9 @@ import iceRoutes from './routes/ice.js';
 // Environment configuration
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : CONFIG.API_PORT;
 const HOST = process.env.HOST || '0.0.0.0';
+// The dev fallback is deliberately kept for local work, but production refuses
+// to boot without a real secret (see assertProductionSecrets). A predictable
+// JWT secret in production lets anyone forge a token for any account.
 const JWT_SECRET = process.env.JWT_SECRET || 'dirmegle-dev-secret-change-in-production';
 const NODE_ENV = process.env.NODE_ENV || 'development';
 const FRONTEND_URL = process.env.FRONTEND_URL || `http://localhost:${CONFIG.FRONTEND_PORT}`;
@@ -55,13 +64,27 @@ async function buildServer() {
   });
 
   // Register CORS
+  //
+  // The production origins are listed explicitly rather than relying on
+  // FRONTEND_URL alone: if that env var is unset (or set to a localhost dev
+  // default), every real browser request from dirmegle.com is refused by CORS
+  // and the site looks completely broken while the API reports itself healthy.
+  // Extra origins can be appended via CORS_ORIGINS (comma-separated).
+  const extraOrigins = (process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   await fastify.register(cors, {
     origin: [
       FRONTEND_URL,
+      'https://dirmegle.com',
+      'https://www.dirmegle.com',
       'http://localhost:4502',
       'http://127.0.0.1:4502',
       'http://localhost:5173',
       'http://127.0.0.1:5173',
+      ...extraOrigins,
     ],
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -233,6 +256,10 @@ async function start() {
   let server;
 
   try {
+    // Fail closed before anything else: booting production on a default JWT
+    // secret is worse than not booting at all.
+    assertProductionSecrets();
+
     // Initialize database
     console.log('[Server] Initializing database...');
     initDatabase();
