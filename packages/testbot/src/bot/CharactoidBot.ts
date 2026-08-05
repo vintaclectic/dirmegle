@@ -16,15 +16,33 @@ import { WebRTCHandler } from '../webrtc/WebRTCHandler.js'
 
 type WrtcModule = typeof import('@roamhq/wrtc')
 
-/** Generate a human-looking username that blends in with real users */
+/**
+ * Generate a human-looking username that blends in with real users.
+ *
+ * The name space must be effectively unbounded. An earlier version built the
+ * name from `persona + suffix + (90 + rand(10) + id)`, which gave each
+ * (persona, id) pair only ~10 possible names — so once a host had been summoned
+ * a handful of times, every candidate name was already registered and the bot
+ * could never authenticate again. That silently killed the never-wait-alone
+ * guarantee: the supervisor would summon a host, the host would fail auth on
+ * every retry, and the lone user waited forever. The entropy below makes a
+ * collision effectively impossible no matter how many hosts have ever run.
+ */
 function generateHumanUsername(persona: PersonaConfig, id: number): string {
   const suffixes = ['_x', '', '_v', '_0', '_ii']
   const suffix = suffixes[id % suffixes.length]
   const num = 90 + Math.floor(Math.random() * 10) + id
-  return `${persona.name.toLowerCase()}${suffix}${num}`
+  // Base36 entropy keeps it short and human-plausible while making the space vast.
+  const entropy = Math.random().toString(36).slice(2, 7)
+  return `${persona.name.toLowerCase()}${suffix}${num}${entropy}`
 }
 
-/** Generate a realistic-looking email for account registration */
+/**
+ * Generate a realistic-looking email for account registration.
+ *
+ * Derived from the (now unique) username, so each freshly minted identity gets
+ * its own address and can never collide with an existing account.
+ */
 function generateEmail(username: string, id: number): string {
   const domains = ['gmail.com', 'outlook.com', 'yahoo.com', 'proton.me', 'icloud.com']
   return `${username}${id}@${domains[id % domains.length]}`
@@ -56,6 +74,8 @@ export class CharactoidBot {
   private matchedUserId: string | null = null
   private openerTimeout: ReturnType<typeof setTimeout> | null = null
   private ttsInProgress = false
+  /** Error code from the most recent auth attempt, used to decide how to retry. */
+  private lastAuthError: string | null = null
   /** The matchmaking queue this host serves. */
   private readonly mode: MatchMode
 
@@ -100,6 +120,15 @@ export class CharactoidBot {
       await this.authenticate()
       if (this.config.token) return // Success
 
+      // A name collision never resolves by waiting — retrying the same taken
+      // username just burns all 10 attempts and leaves the user waiting alone.
+      // Mint a fresh identity so the next attempt can actually succeed.
+      if (this.lastAuthError === 'USERNAME_EXISTS' || this.lastAuthError === 'EMAIL_EXISTS') {
+        this.config.username = generateHumanUsername(this.config.persona, this.config.id)
+        console.log(`[${this.label}] Name was taken — retrying as "${this.config.username}"`)
+        continue // Immediate retry: there is nothing to back off from.
+      }
+
       const delay = Math.min(1000 * Math.pow(2, attempt - 1), 30000) // 1s, 2s, 4s, 8s... max 30s
       console.log(`[${this.label}] Auth attempt ${attempt}/${maxRetries} failed, retrying in ${delay / 1000}s...`)
       await new Promise(resolve => setTimeout(resolve, delay))
@@ -107,6 +136,7 @@ export class CharactoidBot {
   }
 
   private async authenticate(): Promise<void> {
+    this.lastAuthError = null
     const email = generateEmail(this.config.username, this.config.id)
     const password = `Xk9$mP${this.config.id}qR7vL2!`
 
@@ -158,6 +188,7 @@ export class CharactoidBot {
         this.config.userId = registerData.data.user?.id || null
         console.log(`[${this.label}] Registered and logged in`)
       } else {
+        this.lastAuthError = registerData.error?.code ?? null
         console.error(`[${this.label}] Auth failed:`, registerData.error)
       }
     } catch (error) {
