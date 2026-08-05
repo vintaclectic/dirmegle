@@ -15,24 +15,37 @@
 
 import type { UserTier } from '../types/karma.js';
 
-export type PlanId = 'free' | 'plus' | 'infinite';
+/**
+ * THE VINTA WAY (Lord Vinta directive 2026-08-05): ONE price, NO tier gates.
+ * $7.77/mo or $70/yr buys *everything*, forever, across every DirCo product —
+ * the same offer Vintinuum makes. There is no Plus-vs-Infinite ladder to climb
+ * and no feature held back for a higher rung, because a menu of tiers teaches
+ * users that the thing they just bought is still missing something. One price,
+ * everything, best-retail god-tier value.
+ *
+ * `plus` and `infinite` are retained ONLY as deprecated aliases so any
+ * subscription row written before this change still resolves to full access
+ * instead of silently dropping a paying user to free. Nothing sells them.
+ */
+export type PlanId = 'free' | 'infinite' | 'plus';
+
+/** The single promoted paid plan. Use this constant, never a literal. */
+export const PAID_PLAN: PlanId = 'infinite';
 
 export interface PlanDefinition {
   id: PlanId;
   name: string;
   /** Price in USD cents, billed monthly. 0 = free. */
   priceCents: number;
-  /** Yearly price in cents — two months free, the standard honest discount. */
+  /** Yearly price in cents — ~10 months for 12, the honest annual discount. */
   yearlyPriceCents: number;
   tagline: string;
   /** Human-readable feature list, rendered on the pricing surface. */
   features: string[];
+  /** Deprecated plans still grant access but are never offered for sale. */
+  deprecated?: boolean;
 }
 
-/**
- * Three plans, not five. Every extra tier measurably decreases conversion by
- * splitting attention; three gives a clear anchor / target / whale lane.
- */
 export const PLANS: Record<PlanId, PlanDefinition> = {
   free: {
     id: 'free',
@@ -48,47 +61,49 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
       'Worldwide matching',
     ],
   },
-  plus: {
-    id: 'plus',
-    name: 'Plus',
-    priceCents: 700,
-    yearlyPriceCents: 7000,
-    tagline: 'Choose who you meet. Keep who you liked.',
-    features: [
-      'Everything in Free',
-      'Country & language filters',
-      'Unlimited rewinds — go back to the person you just skipped',
-      'Reconnect: send a request to anyone you matched with',
-      'See who liked you',
-      'Priority queue — matched ahead of free users',
-      'No ads',
-    ],
-  },
   infinite: {
     id: 'infinite',
-    name: 'Infinite',
-    priceCents: 1900,
-    yearlyPriceCents: 19000,
-    tagline: 'The whole room, and everyone in it.',
+    name: 'DirMegle',
+    priceCents: 777,
+    yearlyPriceCents: 7000,
+    tagline: 'Everything. One price. No tiers, ever.',
     features: [
-      'Everything in Plus',
-      'Gender & interest filters',
+      'Every filter — country, language, gender, interests',
+      'Unlimited rewinds — go back to anyone you skipped',
+      'Reconnect with anyone you matched with',
+      'See who liked you',
       'Instant match — front of every queue',
-      'Unlimited saved connections + private chat with them',
-      'Profile spotlight (2x more likely to be seen)',
+      'Unlimited saved connections + private chat',
+      'Profile spotlight',
       'Group modes: duo, trio, party, arena',
       'Creator tools + payouts',
+      'No ads, ever',
     ],
+  },
+  // ── Deprecated (2026-08-05). Never sold; kept so legacy rows keep access. ──
+  plus: {
+    id: 'plus',
+    name: 'Plus (legacy)',
+    priceCents: 777,
+    yearlyPriceCents: 7000,
+    tagline: 'Everything. One price. No tiers, ever.',
+    features: ['Full access — migrated to the single DirMegle plan'],
+    deprecated: true,
   },
 };
 
-export const PLAN_ORDER: PlanId[] = ['free', 'plus', 'infinite'];
+/** What the pricing surface renders: free, then the one paid plan. */
+export const PLAN_ORDER: PlanId[] = ['free', PAID_PLAN];
 
-/** Numeric rank for "is this plan at least X?" checks. */
+/**
+ * Numeric rank for "is this plan at least X?" checks. Legacy `plus` ranks
+ * EQUAL to the paid plan so a grandfathered subscriber is never denied a
+ * capability they are, under the one-price model, entitled to.
+ */
 export const PLAN_RANK: Record<PlanId, number> = {
   free: 0,
   plus: 1,
-  infinite: 2,
+  infinite: 1,
 };
 
 /**
@@ -113,23 +128,28 @@ export type EntitlementKey =
   | 'creator_payouts'
   | 'ad_free';
 
+/**
+ * Under the one-price model every paid capability requires the SAME plan.
+ * The table is kept (rather than collapsed to a boolean) because it stays the
+ * single place a capability's requirement is declared — if Vinta ever adds a
+ * second lane, it changes here and nowhere else.
+ */
 export const ENTITLEMENTS: Record<EntitlementKey, PlanId> = {
-  filter_country: 'plus',
-  filter_language: 'plus',
-  unlimited_rewind: 'plus',
-  reconnect: 'plus',
-  see_who_liked: 'plus',
-  priority_queue: 'plus',
-  ad_free: 'plus',
-
-  filter_gender: 'infinite',
-  filter_interests: 'infinite',
-  instant_match: 'infinite',
-  unlimited_saves: 'infinite',
-  private_chat: 'infinite',
-  spotlight: 'infinite',
-  group_modes: 'infinite',
-  creator_payouts: 'infinite',
+  filter_country: PAID_PLAN,
+  filter_language: PAID_PLAN,
+  unlimited_rewind: PAID_PLAN,
+  reconnect: PAID_PLAN,
+  see_who_liked: PAID_PLAN,
+  priority_queue: PAID_PLAN,
+  ad_free: PAID_PLAN,
+  filter_gender: PAID_PLAN,
+  filter_interests: PAID_PLAN,
+  instant_match: PAID_PLAN,
+  unlimited_saves: PAID_PLAN,
+  private_chat: PAID_PLAN,
+  spotlight: PAID_PLAN,
+  group_modes: PAID_PLAN,
+  creator_payouts: PAID_PLAN,
 };
 
 /** The single authority on "can this plan do this?" — used by API + UI alike. */

@@ -19,6 +19,8 @@ import notificationRoutes from './routes/notifications.js';
 import contactRoutes from './routes/contact.js';
 import karmaBlindRoutes from './routes/karma-blind.js';
 import monetizationRoutes from './routes/monetization.js';
+import billingRoutes from './routes/billing.js';
+import iceRoutes from './routes/ice.js';
 
 // Environment configuration
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : CONFIG.API_PORT;
@@ -97,6 +99,11 @@ async function buildServer() {
       const user = request.user as { userId?: string } | undefined;
       return user?.userId || request.ip;
     },
+    // Stripe delivers webhooks from a small pool of IPs and retries in bursts
+    // (a backlog replay can exceed 100/min from one address). Throttling that
+    // drops payment events, so the signed webhook is exempt — its signature
+    // check is a stronger gate than a rate limit anyway.
+    allowList: (request) => request.url.startsWith('/api/billing/webhook'),
   });
 
   // Register WebSocket support
@@ -213,6 +220,8 @@ async function buildServer() {
   await fastify.register(contactRoutes);
   await fastify.register(karmaBlindRoutes);
   await fastify.register(monetizationRoutes);
+  await fastify.register(billingRoutes);
+  await fastify.register(iceRoutes);
 
   return fastify;
 }

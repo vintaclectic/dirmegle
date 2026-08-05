@@ -16,26 +16,67 @@ import { useMatchStore } from '@/stores/matchStore'
 import { useAuthStore } from '@/stores/authStore'
 import { usePrivacyStore } from '@/stores/privacyStore'
 
-// STUN/TURN servers for NAT traversal - using multiple for redundancy
-const BASE_ICE_SERVERS: RTCIceServer[] = [
+/**
+ * Fallback ICE servers — STUN only, plus the public openrelay demo TURN.
+ *
+ * These are the LAST resort, used only if /api/ice is unreachable. The demo
+ * TURN is shared and heavily rate-limited, so it is not something to rely on:
+ * real TURN credentials are minted per-user by the API (see routes/ice.ts) and
+ * expire, because a permanent credential shipped in a JS bundle is an open
+ * relay anyone can run their traffic through on our bill.
+ */
+const FALLBACK_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun2.l.google.com:19302' },
   { urls: 'stun:stun3.l.google.com:19302' },
   { urls: 'stun:stun4.l.google.com:19302' },
-  { urls: 'stun:openrelay.metered.ca:80' },
-  // Free TURN servers for better NAT traversal (replace with your own in production)
-  {
-    urls: 'turn:openrelay.metered.ca:80',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
   {
     urls: 'turn:openrelay.metered.ca:443',
     username: 'openrelayproject',
     credential: 'openrelayproject',
   },
 ]
+
+/**
+ * Server-issued ICE servers, cached at module scope.
+ *
+ * Peer connections are created synchronously deep inside signalling
+ * callbacks, so this is refreshed in the background and read synchronously —
+ * turning the whole connection path async to await a fetch would risk missing
+ * an offer. Until the first refresh lands we use the fallback list, which is
+ * good enough for the majority of users (plain NAT needs only STUN).
+ */
+let cachedIceServers: RTCIceServer[] = FALLBACK_ICE_SERVERS
+let turnAvailable = false
+let iceRefreshAt = 0
+
+/** Refetch credentials if we've never fetched or they're near expiry. */
+export async function refreshIceServers(force = false): Promise<void> {
+  if (!force && Date.now() < iceRefreshAt) return
+
+  try {
+    const { iceApi } = await import('@/lib/api')
+    const config = await iceApi.getServers()
+
+    if (Array.isArray(config.iceServers) && config.iceServers.length > 0) {
+      cachedIceServers = config.iceServers as RTCIceServer[]
+      turnAvailable = Boolean(config.turnAvailable)
+      // Renew at half the TTL so a credential never expires mid-call.
+      const ttlMs = (config.ttl ?? 3600) * 1000
+      iceRefreshAt = Date.now() + ttlMs / 2
+    }
+  } catch {
+    // Offline or logged out — keep the fallback and retry in a minute rather
+    // than hammering a failing endpoint on every connection attempt.
+    iceRefreshAt = Date.now() + 60_000
+  }
+}
+
+/** True when real TURN is configured; relay-only mode depends on it. */
+export function isTurnAvailable(): boolean {
+  return turnAvailable
+}
 
 /**
  * Build RTCConfiguration based on privacy settings.
@@ -46,7 +87,7 @@ const BASE_ICE_SERVERS: RTCIceServer[] = [
  */
 function buildRTCConfig(relayOnly: boolean): RTCConfiguration {
   return {
-    iceServers: BASE_ICE_SERVERS,
+    iceServers: cachedIceServers,
     iceTransportPolicy: relayOnly ? 'relay' : 'all',
     iceCandidatePoolSize: 10,
     bundlePolicy: 'max-bundle',
@@ -228,6 +269,14 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
   // Force re-render of peers
   const [, forceUpdate] = useState({})
   const updatePeers = useCallback(() => forceUpdate({}), [])
+
+  // Fetch real TURN credentials as soon as the hook mounts, well before the
+  // first peer connection is built, so relay is available the moment it's
+  // needed. Re-runs when the user changes because credentials are user-scoped.
+  useEffect(() => {
+    if (!user) return
+    void refreshIceServers()
+  }, [user])
 
   // Check if local stream is still alive (all tracks are live)
   const isStreamAlive = useCallback((stream: MediaStream | null): boolean => {

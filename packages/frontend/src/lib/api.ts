@@ -159,4 +159,65 @@ export const karmaApi = {
     }),
 }
 
+// ICE / TURN API — credentials are minted per-user and expire, so they are
+// fetched at runtime and never baked into the bundle.
+export interface IceConfig {
+  iceServers: RTCIceServer[]
+  turnAvailable: boolean
+  ttl: number | null
+}
+
+export const iceApi = {
+  getServers: () => api.get<IceConfig>('/ice'),
+}
+
+// Billing & plans API
+export interface PlanView {
+  id: string
+  name: string
+  priceCents: number
+  yearlyPriceCents: number
+  tagline: string
+  features: string[]
+  deprecated?: boolean
+}
+
+export interface BillingStatus {
+  enabled: boolean
+  mode: 'test' | 'live' | 'off'
+  plan: PlanView
+  intervals: { monthly: boolean; yearly: boolean }
+}
+
+export interface EntitlementSnapshot {
+  plan: string
+  planName: string
+  status: string
+  currentPeriodEnd: string | null
+  cancelAtPeriodEnd: boolean
+  limits: {
+    rewind: { used: number; limit: number | null; remaining: number | null }
+    savedConnections: number | null
+  }
+  karmaTier?: string
+  savedConnections?: number
+  pendingLikes?: number
+}
+
+export const billingApi = {
+  /** Public — safe to call logged out, which the pricing page needs. */
+  getPlans: () => api.get<{ plans: PlanView[]; freeLimits: Record<string, number> }>('/plans'),
+
+  getStatus: () => api.get<BillingStatus>('/billing/status'),
+
+  getEntitlements: () => api.get<EntitlementSnapshot>('/me/entitlements'),
+
+  /** Returns a Stripe Checkout URL for the caller to redirect to. */
+  checkout: (interval: 'monthly' | 'yearly') =>
+    api.post<{ url: string; sessionId: string }>('/billing/checkout', { interval }),
+
+  /** Manage payment method or cancel. */
+  portal: () => api.post<{ url: string }>('/billing/portal'),
+}
+
 export default api

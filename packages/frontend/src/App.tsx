@@ -19,6 +19,7 @@ const Tutorial = lazy(() => import('@/pages/Tutorial').then(m => ({ default: m.T
 const Terms = lazy(() => import('@/pages/Terms').then(m => ({ default: m.Terms })))
 const Privacy = lazy(() => import('@/pages/Privacy').then(m => ({ default: m.Privacy })))
 const Guidelines = lazy(() => import('@/pages/Guidelines').then(m => ({ default: m.Guidelines })))
+const Pricing = lazy(() => import('@/pages/Pricing').then(m => ({ default: m.Pricing })))
 
 // Simple loading fallback
 function PageLoader() {
@@ -206,6 +207,14 @@ function App() {
               element={
                 <AnimatedPage>
                   <Guidelines />
+                </AnimatedPage>
+              }
+            />
+            <Route
+              path="/pricing"
+              element={
+                <AnimatedPage>
+                  <Pricing />
                 </AnimatedPage>
               }
             />
