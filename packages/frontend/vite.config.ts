@@ -17,10 +17,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // two hand-maintained copies, which is a silent trap: adding a hostname to one
 // leaves the other returning 403 for that host alone.
 //
-// `dirmegle.vintaclectic.com` is the live public home today — the dirmegle.com
-// zone lives in a Cloudflare account this machine holds no credential for, so
-// the apex cannot be routed from here yet. Both are listed so the cutover to
-// dirmegle.com needs no code change.
+// `dirmegle.vintaclectic.com` is the live public home today. The apex is not
+// served yet because TWO Cloudflare zones exist for dirmegle.com: the one we
+// hold a credential for is delegated brenda/merlin, while public resolvers read
+// anuj/may (proven 2026-08-06 — a TXT probe resolves on brenda and NXDOMAINs on
+// anuj/may). That is a DNS-ownership problem, not a code one. Both hostnames are
+// listed here so the cutover needs no code change and no redeploy.
 const ALLOWED_HOSTS = [
   'dirmegle.com',
   'www.dirmegle.com',

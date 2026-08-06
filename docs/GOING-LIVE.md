@@ -22,7 +22,7 @@ takes ~60 seconds in a dashboard this machine has no credential for — see
 | Single-origin proxy | ✅ `/api`, `/api/billing/status`, and the socket handshake all 200 through `:4502` |
 | GitHub | ✅ **PUBLIC** — `vintaclectic/dirmegle`, MIT licensed |
 | TURN | ⚠️ endpoint built (`GET /api/ice`), credentials not yet supplied — [Step 2](#step-2--turn-credentials) |
-| `dirmegle.com` vanity domain | ⚠️ zone moved to Cloudflare ✅, but stale parking A-records cause Error 1000 — [Step 1](#step-1--pointing-dirmeglecom-at-it-owner-action-60-seconds) |
+| `dirmegle.com` vanity domain | ⚠️ **two zones exist for the same name** — the one we can edit is not the one serving traffic — [Step 1](#step-1--pointing-dirmeglecom-at-it-owner-action-60-seconds) |
 
 ## The deployed architecture: ONE origin
 
@@ -63,71 +63,103 @@ is a vanity-domain step, not a functionality blocker.
 
 ## Step 1 — pointing `dirmegle.com` at it (owner action, ~60 seconds)
 
-**Good news: the nameserver move worked.** `dirmegle.com` now uses
-`anuj.ns.cloudflare.com` / `may.ns.cloudflare.com` — it is no longer on
-GoDaddy's reseller nameservers, and it is no longer serving a parking page.
+**The real cause, proven 2026-08-06: there are TWO Cloudflare zones for
+`dirmegle.com`, in two different accounts. We can edit one. The internet reads
+the other.** Every earlier diagnosis in this file (parking page, Error 1000,
+"no credential") was a symptom of that one fact.
 
-What it serves now is **Cloudflare Error 1000 — "DNS points to prohibited IP"**
-(HTTP 403). That error has one meaning: the zone contains a **proxied DNS
-record whose target is itself a Cloudflare IP address**. It is the classic
-leftover from onboarding a domain that was previously parked behind Cloudflare
-— the old parking A-records (`104.21.86.113` / `172.67.218.148`, both Cloudflare
-IPs) came along with the zone, and Cloudflare refuses to proxy to itself.
+| | Zone we can edit | Zone actually serving traffic |
+|---|---|---|
+| Account | `DirMegle` (`0cbb17c0…`) | unknown — not reachable by our token |
+| Nameservers | `brenda` / `merlin`.ns.cloudflare.com | `anuj` / `may`.ns.cloudflare.com |
+| Zone status | `moved` (`activation_failure_reason: ns_mismatch`) | active |
 
-So the remaining fix is **deleting two stale records**, not moving anything:
+The registrar delegates `dirmegle.com` to **`brenda`/`merlin`**, but those
+nameservers answer with a *different* record set than `anuj`/`may`, and public
+resolvers return the `anuj`/`may` answers. Cloudflare marks our zone `moved`
+precisely because the nameservers it was assigned are not the ones the world
+observes.
 
-1. Cloudflare dashboard → **`dirmegle.com`** → **DNS → Records**.
-2. **Delete** the `A` records for `@` (and `www`, if present) that point at
-   `104.21.86.113` and `172.67.218.148`. These are the parking leftovers
-   causing Error 1000.
-3. **Add** these two in their place:
+### How this was proven (not guessed)
 
-   | Type | Name | Target | Proxy |
-   |---|---|---|---|
-   | CNAME | `@` | `d911c951-2b74-4181-8e6b-aa8a981575f1.cfargotunnel.com` | Proxied |
-   | CNAME | `www` | `d911c951-2b74-4181-8e6b-aa8a981575f1.cfargotunnel.com` | Proxied |
-
-The tunnel ingress for both hostnames is **already written** into
-`~/.cloudflared/config.yml`, pointing at the same `:4502` origin that
-`dirmegle.vintaclectic.com` already serves successfully. The site comes up the
-moment those records exist — no restart, no rebuild, no code change.
-
-### Why this machine cannot do it for you
-
-The only Cloudflare credential on this box is the tunnel cert
-(`~/.cloudflared/cert.pem`), and it is **zone-scoped to `vintaclectic.com`**:
+A TXT record was written into the editable zone, then both nameserver pairs
+were queried directly, bypassing every cache:
 
 ```
-zoneID:    a930c99ee0ef22118414f017f6b3602d   (vintaclectic.com)
-accountID: a500348dbe17f05782b1d228158da3f1
+_seat3probe.dirmegle.com
+  brenda.ns.cloudflare.com  → rcode 0, 1 answer     ← our zone has it
+  may.ns.cloudflare.com     → rcode 3 (NXDOMAIN)    ← live zone does not
+  anuj.ns.cloudflare.com    → rcode 3 (NXDOMAIN)    ← live zone does not
 ```
 
-Proven empirically 2026-08-06 — a zone-create attempt returns:
+Two nameserver pairs, two different answers for the same name: two zones.
+(The probe record was deleted afterwards; nothing was left behind.)
 
-```
-Requires permission "com.cloudflare.api.account.zone.create"
-```
+### Two Cloudflare errors, two distinct meanings
 
-and a lookup for `dirmegle.com` returns `count 0`. So the routing command
-cannot work from here: `cloudflared tunnel route dns vintinuum dirmegle.com`
-does not error — it silently creates `dirmegle.com.vintaclectic.com` in the
-wrong zone. (Stray records from earlier verification were **deleted**; nothing
-was left behind.)
+Both were hit while fixing this, and they are easy to confuse:
 
-**To let the machine finish this itself in future**, create an API token at
-Cloudflare → My Profile → API Tokens with **Zone → DNS → Edit** on
-`dirmegle.com`, and export it as `CLOUDFLARE_API_TOKEN`. Then the two records
-above can be created from the CLI without a dashboard visit.
+- **Error 1033** — `CNAME` → `<tunnel-id>.cfargotunnel.com` from a zone in a
+  *different account* than the tunnel. Tunnel hostnames only resolve inside the
+  tunnel's own account. Our tunnel lives in account `a500348d…`
+  (`vintaclectic.com`); the `dirmegle.com` zone does not. **So the
+  `cfargotunnel.com` target in older revisions of this doc cannot work here.**
+- **Error 1014** — a *proxied* `CNAME` pointing at a hostname in another
+  Cloudflare account. Fixed by setting the record to **DNS-only** (grey cloud).
+
+The editable zone is therefore configured the only way that can work
+cross-account — and it is already done:
+
+| Type | Name | Target | Proxy |
+|---|---|---|---|
+| CNAME | `@` | `dirmegle.vintaclectic.com` | **DNS only** |
+| CNAME | `www` | `dirmegle.vintaclectic.com` | **DNS only** |
+
+**These records are live in the editable zone right now.** The moment the
+nameserver mismatch is resolved, `dirmegle.com` serves the app with no restart,
+no rebuild, and no code change — `packages/frontend/vite.config.ts` already
+allowlists `dirmegle.com` and `www.dirmegle.com`.
+
+### The owner action that finishes it
+
+Only one thing is left, and it needs dashboard access, not code:
+
+1. Log into Cloudflare and find **which account holds the `dirmegle.com` zone
+   using `anuj`/`may`** — it is a different account than the one the supplied
+   API token reaches, and possibly a different email.
+2. **Either** delete that duplicate zone so the `brenda`/`merlin` zone (the one
+   we can edit, already configured above) becomes authoritative — **or** add
+   the same two DNS-only CNAMEs to `dirmegle.vintaclectic.com` in *that* zone.
+3. If instead you want the registrar to follow our zone, set the nameservers at
+   the registrar to exactly `brenda.ns.cloudflare.com` and
+   `merlin.ns.cloudflare.com`, and remove any others.
+
+Any one of the three works. Until then `dirmegle.com` cannot be fixed from this
+machine — not for lack of a credential, but because the zone we hold the
+credential *for* is not the zone the internet is reading.
 
 ### Verifying it worked
 
-Check the **title**, never just the status code — both the parking page (200)
-and Error 1000 (403) can look like "the server answered":
+Check the **title**, never just the status code — a parking page (200), Error
+1000/1014 (403), and Error 1033 (530) all look like "the server answered":
 
 ```bash
 curl -s https://dirmegle.com | grep -o '<title>[^<]*</title>'
-# error 1000 (wrong):  <title>DNS points to prohibited IP | dirmegle.com | …</title>
-# ours       (right):  <title>Dirmegle - Free Random Video Chat | …</title>
+# ours (right):  <title>Dirmegle - Free Random Video Chat | …</title>
+```
+
+If a bare `error code: NNNN` comes back instead of a title, read it literally —
+`1000` = proxied record targeting a Cloudflare IP, `1014` = proxied CNAME
+across accounts (use DNS-only), `1033` = `cfargotunnel.com` target from outside
+the tunnel's account.
+
+Confirm *which zone* is answering before trusting any of it:
+
+```bash
+curl -s "https://cloudflare-dns.com/dns-query?name=dirmegle.com&type=NS" \
+  -H 'accept: application/dns-json'
+# expect brenda/merlin once the duplicate zone is resolved; anuj/may means
+# the zone we cannot edit is still authoritative.
 ```
 
 > The tunnel is pinned to `protocol: http2` on purpose — cloudflared's QUIC
