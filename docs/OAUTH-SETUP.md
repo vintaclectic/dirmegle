@@ -35,9 +35,18 @@ The API loads **exactly one** env file: the **repo root `.env`**
 
 ## GitHub — finish it (1 minute)
 
-The credentials are already in the root `.env` and the redirect works. The only
-remaining step is at GitHub's end, because the registered callback still points
-at `localhost` from development.
+The credentials are already in the root `.env` and the redirect works.
+
+**Verified live 2026-08-06** — `GET https://dirmegle.com/api/auth/github`
+returns `302` to GitHub's consent screen already carrying the correct
+production callback (`redirect_uri=https%3A%2F%2Fdirmegle.com%2Fapi%2Fauth%2Fgithub%2Fcallback`).
+So the *outbound* half is done and needs nothing from you.
+
+The one remaining step is at GitHub's end. GitHub only honours a callback it
+has registered, so if that app still lists the `localhost` URL from
+development, the user reaches the consent screen fine and then fails on the
+**return** trip with `redirect_uri_mismatch`. Confirm the registered URL
+matches:
 
 1. Go to <https://github.com/settings/developers> → **OAuth Apps** → the
    DirMegle OAuth app (its client ID is the one in the root `.env` as
@@ -64,6 +73,18 @@ curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" https://dirmegle.com/ap
 ---
 
 ## Google — create the missing client ID (5 minutes)
+
+**First, the question you asked: can we reuse a Google key from another
+project?** Checked 2026-08-06 — **no.** Every other project's `.env` on this
+machine was searched for a populated `GOOGLE_CLIENT_ID` and none exists, so
+there is nothing to borrow. This client ID has to be created once, below.
+
+Worth knowing even if one had turned up: a Google OAuth client is bound to its
+**authorised redirect URIs**. Another project's client would reject
+`https://dirmegle.com/api/auth/google/callback` with `redirect_uri_mismatch`
+until dirmegle.com were added to it — and pointing several products at one
+client means a single revocation takes them all down together. Creating a
+dedicated DirMegle client is both the faster path and the safer one.
 
 1. <https://console.cloud.google.com/> → create or select a project (name it
    `DirMegle`).
