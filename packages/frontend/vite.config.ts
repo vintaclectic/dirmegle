@@ -5,6 +5,30 @@ import { fileURLToPath } from 'url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
+// The Cloudflare tunnel forwards the ORIGINAL Host header, so vite sees the
+// public hostname rather than localhost. Vite's host check answers "Blocked
+// request" to anything it wasn't told about — which renders the live site a
+// plain-text error page while every service underneath reports perfectly
+// healthy. That failure is invisible to server-side health checks, so this
+// list is load-bearing: every public hostname the tunnel serves MUST appear
+// here, or that hostname is dead on arrival.
+//
+// Declared once and shared by both `server` and `preview`. They were previously
+// two hand-maintained copies, which is a silent trap: adding a hostname to one
+// leaves the other returning 403 for that host alone.
+//
+// `dirmegle.vintaclectic.com` is the live public home today — the dirmegle.com
+// zone lives in a Cloudflare account this machine holds no credential for, so
+// the apex cannot be routed from here yet. Both are listed so the cutover to
+// dirmegle.com needs no code change.
+const ALLOWED_HOSTS = [
+  'dirmegle.com',
+  'www.dirmegle.com',
+  'dirmegle.vintaclectic.com',
+  'localhost',
+  '127.0.0.1',
+]
+
 // Resolve libsodium's ESM entry for Rollup
 // libsodium-wrappers ESM does `import e from "./libsodium.mjs"` which Rollup
 // can't resolve because libsodium is a separate package. We provide the absolute path.
@@ -39,7 +63,7 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 4502,
     strictPort: true,
-    allowedHosts: ['dirmegle.com', 'www.dirmegle.com', 'localhost', '127.0.0.1'],
+    allowedHosts: ALLOWED_HOSTS,
     proxy: {
       '/api': {
         target: 'http://localhost:4500',
@@ -56,11 +80,7 @@ export default defineConfig({
     port: 4502,
     host: '0.0.0.0',
     strictPort: true,
-    // The Cloudflare tunnel forwards the original Host header, so preview sees
-    // `dirmegle.com` rather than localhost. Vite's default host check answers
-    // "Blocked request" to anything it wasn't told about — which would make the
-    // live site a blank error page while every service underneath was healthy.
-    allowedHosts: ['dirmegle.com', 'www.dirmegle.com', 'localhost', '127.0.0.1'],
+    allowedHosts: ALLOWED_HOSTS,
     proxy: {
       '/api': {
         target: 'http://localhost:4500',

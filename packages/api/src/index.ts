@@ -80,6 +80,10 @@ async function buildServer() {
       FRONTEND_URL,
       'https://dirmegle.com',
       'https://www.dirmegle.com',
+      // Live public home while the dirmegle.com zone sits in a Cloudflare
+      // account this machine cannot write to. Listed alongside the apex so the
+      // eventual cutover needs no code change.
+      'https://dirmegle.vintaclectic.com',
       'http://localhost:4502',
       'http://127.0.0.1:4502',
       'http://localhost:5173',

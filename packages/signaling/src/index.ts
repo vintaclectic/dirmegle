@@ -43,6 +43,8 @@ const ALLOWED_ORIGINS = [
   FRONTEND_ORIGIN,
   'https://dirmegle.com',
   'https://www.dirmegle.com',
+  // Live public home until the dirmegle.com zone is reachable from this machine.
+  'https://dirmegle.vintaclectic.com',
   'http://localhost:4502',
   ...(process.env.CORS_ORIGINS || '')
     .split(',')
