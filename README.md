@@ -4,6 +4,16 @@
 
 *You never know who's next.*
 
+### ▶ Try it live: **https://dirmegle.vintaclectic.com**
+
+Open, sign up, hit start — you get matched. Even if you're the only person
+online: **you never wait alone.** When the queue is empty, an AI host bot is
+summoned to meet you, so the room is never dead. See
+[Never-wait-alone](#never-wait-alone) for how that works.
+
+*(`dirmegle.com` is being pointed at this same app — see
+[docs/GOING-LIVE.md](docs/GOING-LIVE.md).)*
+
 ---
 
 ## Overview
@@ -174,8 +184,38 @@ VITE_SOCKET_URL=http://localhost:4501
 - `match:ended` - Match ended summary
 - `xp:earned` - XP gain notification
 
+## Never-wait-alone
+
+The hardest problem for any random-chat product is the **cold start**: the first
+users arrive, find an empty queue, wait, and leave — which guarantees the queue
+stays empty. Dirmegle solves it structurally.
+
+`packages/testbot` runs a `HostBotSupervisor` (pm2 process `dirmegle-hostbots`,
+`BOT_MODE=host`) that polls the signaling server's `/health` for per-mode queue
+depth and reconciles desired-vs-actual host count every tick:
+
+- A human waits in a given mode for longer than **`HOST_GRACE_MS`** (default
+  `6000`) → a host bot is summoned **into that specific queue**.
+- Hosts top a queue up to the mode's real match size (`solo` 2, `duo` 4,
+  `trio` 6, `party` 8) — not merely to an even number, which would strand
+  everyone.
+- Bots **never summon for other bots** — the supervisor counts humans only, or
+  it would escalate infinitely keeping its own bots company.
+- Hosts retire once surplus, with a minimum lifetime (`HOST_MIN_LIFETIME_MS`,
+  default 60s) so nobody is yanked mid-conversation, plus hysteresis
+  (`HOST_RETIRE_AFTER_MS`) to stop flapping.
+- `HOST_MAX` (default 8) caps concurrent hosts, bounding CPU and inference cost.
+
+The result: **a logged-in user who hits start always gets connected to
+somebody** — a real person when one is available, an AI host when the queue is
+cold. Demand-driven, so bots cost nothing when real users are pairing normally.
+
+Tunables: `HOST_TICK_MS`, `HOST_GRACE_MS`, `HOST_MAX`, `HOST_MIN_LIFETIME_MS`,
+`HOST_RETIRE_AFTER_MS`.
+
 ## Documentation
 
+- [Going live](docs/GOING-LIVE.md) - Public URL, DNS, TURN, and billing status
 - [Architecture](docs/ARCHITECTURE.md) - System design and data flow
 - [Security](docs/SECURITY.md) - DTS||PES encryption system
 - [API Reference](docs/API.md) - REST endpoint documentation

@@ -1,10 +1,13 @@
-# Going live on dirmegle.com
+# Going live
 
-**Everything that can be done from this machine is done and verified.**
-One thing remains, and it needs an account only the owner can log into — see
-[Step 1](#step-1--the-one-remaining-blocker).
+**The app is live, public, and working right now at
+https://dirmegle.vintaclectic.com** — proven end-to-end over public HTTPS.
 
-## Current state (verified 2026-08-05)
+The only thing left is pointing the vanity domain `dirmegle.com` at it, which
+takes ~60 seconds in a dashboard this machine has no credential for — see
+[Step 1](#step-1--pointing-dirmeglecom-at-it-owner-action-60-seconds).
+
+## Current state (verified 2026-08-06)
 
 | Piece | Status |
 |---|---|
@@ -12,13 +15,14 @@ One thing remains, and it needs an account only the owner can log into — see
 | Signaling (`:4501`) | ✅ `dirmegle-signaling` under pm2, `/health` 200, live queue depth |
 | Frontend (`:4502`) | ✅ production build serving 200 |
 | Host bots | ✅ `dirmegle-hostbots` online (`BOT_MODE=host`) |
-| **Never-wait-alone** | ✅ **e2e PASS** — a lone queued user was matched by a summoned host bot |
+| **Public URL** | ✅ **LIVE — https://dirmegle.vintaclectic.com (200)** |
+| **Never-wait-alone** | ✅ **e2e PASS over the PUBLIC origin** — a lone queued user was matched by a summoned host bot |
 | Billing | ✅ **LIVE** — `mode: live`, $7.77/mo + $70/yr, both intervals active |
 | Stripe webhook | ✅ signed event accepted + handled; **forged signature rejected 400** |
 | Single-origin proxy | ✅ `/api`, `/api/billing/status`, and the socket handshake all 200 through `:4502` |
 | GitHub | ✅ **PUBLIC** — `vintaclectic/dirmegle`, MIT licensed |
 | TURN | ⚠️ endpoint built (`GET /api/ice`), credentials not yet supplied — [Step 2](#step-2--turn-credentials) |
-| `dirmegle.com` | ⛔ **blocked — [Step 1](#step-1--the-one-remaining-blocker)** |
+| `dirmegle.com` vanity domain | ⚠️ zone moved to Cloudflare ✅, but stale parking A-records cause Error 1000 — [Step 1](#step-1--pointing-dirmeglecom-at-it-owner-action-60-seconds) |
 
 ## The deployed architecture: ONE origin
 
@@ -37,66 +41,93 @@ than *unset* matters (the source defaults are `localhost`, and a build with
 them unset ships to users who then try to reach servers on their own machine —
 the queue spins forever while every health check reports green).
 
-## Step 1 — the one remaining blocker
+## THE APP IS LIVE AND PUBLIC RIGHT NOW
 
-`dirmegle.com` **is** on Cloudflare now (`brenda.ns` / `merlin.ns`), and it
-resolves to Cloudflare IPs `172.67.218.148` / `104.21.86.113`. DNS is done.
+**https://dirmegle.vintaclectic.com** — open it in any browser, anywhere.
 
-The problem is **account access, not DNS**. The tunnel credential on this
-machine (`~/.cloudflared/cert.pem`) is scoped to a single zone:
+This is the real app on the real internet, not a localhost demo. Verified
+2026-08-06 by registering a brand-new account over public HTTPS, joining the
+solo queue **alone**, and getting matched by a summoned host bot:
 
 ```
-zoneID:    a930c99ee0ef22118414f017f6b3602d   (vintaclectic.com)
-accountID: a500348dbe17f05782b1d228158da3f1
+REGISTERED e2eprobe35218
+SOCKET_CONNECTED
+QUEUE_JOINED (alone)
+QUEUED_ACK {"queuePosition":1,"estimatedWait":5}
+MATCHED {"id":"dad4d03f-…","mode":"solo","participants":[…]}   exit 0
 ```
 
-That token can see exactly one zone — `vintaclectic.com`. `dirmegle.com` lives
-in a **different Cloudflare account** (or a different login on the same
-account) that this machine holds no credential for.
+That is the never-wait-alone guarantee proven **through Cloudflare over the
+public path a real user takes** — not against localhost. `dirmegle.com` below
+is a vanity-domain step, not a functionality blocker.
 
-This is why the routing command cannot work from here: running
-`cloudflared tunnel route dns vintinuum api.dirmegle.com` does not fail — it
-silently creates `api.dirmegle.com.vintaclectic.com` in the wrong zone. (That
-stray record was created during verification and has been **deleted**; nothing
-was left behind.)
+## Step 1 — pointing `dirmegle.com` at it (owner action, ~60 seconds)
 
-Right now `https://dirmegle.com` returns **200 with a GoDaddy parking page**,
-not our app. This is the failure mode to watch for, because "200 OK" looks like
-success in a smoke test. Check the title, never just the status code:
+**Good news: the nameserver move worked.** `dirmegle.com` now uses
+`anuj.ns.cloudflare.com` / `may.ns.cloudflare.com` — it is no longer on
+GoDaddy's reseller nameservers, and it is no longer serving a parking page.
 
-```bash
-curl -s https://dirmegle.com | grep -o '<title>[^<]*</title>'
-# parked (wrong):  <title>dirmegle.com</title>
-# ours   (right):  <title>Dirmegle - Free Random Video Chat | ...</title>
-```
+What it serves now is **Cloudflare Error 1000 — "DNS points to prohibited IP"**
+(HTTP 403). That error has one meaning: the zone contains a **proxied DNS
+record whose target is itself a Cloudflare IP address**. It is the classic
+leftover from onboarding a domain that was previously parked behind Cloudflare
+— the old parking A-records (`104.21.86.113` / `172.67.218.148`, both Cloudflare
+IPs) came along with the zone, and Cloudflare refuses to proxy to itself.
 
-The CNAME records below replace that parking origin with the tunnel.
+So the remaining fix is **deleting two stale records**, not moving anything:
 
-### To finish it, pick one:
-
-**Option A — add the tunnel route from the account that owns dirmegle.com**
-(recommended, ~2 minutes)
-
-1. Log into the Cloudflare dashboard **as the account that holds `dirmegle.com`**.
-2. Go to **DNS** for `dirmegle.com` and add two records:
+1. Cloudflare dashboard → **`dirmegle.com`** → **DNS → Records**.
+2. **Delete** the `A` records for `@` (and `www`, if present) that point at
+   `104.21.86.113` and `172.67.218.148`. These are the parking leftovers
+   causing Error 1000.
+3. **Add** these two in their place:
 
    | Type | Name | Target | Proxy |
    |---|---|---|---|
    | CNAME | `@` | `d911c951-2b74-4181-8e6b-aa8a981575f1.cfargotunnel.com` | Proxied |
    | CNAME | `www` | `d911c951-2b74-4181-8e6b-aa8a981575f1.cfargotunnel.com` | Proxied |
 
-   The tunnel ingress for both hostnames is **already configured** in
-   `~/.cloudflared/config.yml`, so the site comes up the moment these records
-   exist. No restart needed, but `pm2 restart vintinuum-named-tunnel` is safe.
+The tunnel ingress for both hostnames is **already written** into
+`~/.cloudflared/config.yml`, pointing at the same `:4502` origin that
+`dirmegle.vintaclectic.com` already serves successfully. The site comes up the
+moment those records exist — no restart, no rebuild, no code change.
 
-**Option B — move `dirmegle.com` into the vintaclectic Cloudflare account**
+### Why this machine cannot do it for you
 
-Transfer the zone to account `a500348dbe17f05782b1d228158da3f1`, after which
-this machine can run the routing itself:
+The only Cloudflare credential on this box is the tunnel cert
+(`~/.cloudflared/cert.pem`), and it is **zone-scoped to `vintaclectic.com`**:
+
+```
+zoneID:    a930c99ee0ef22118414f017f6b3602d   (vintaclectic.com)
+accountID: a500348dbe17f05782b1d228158da3f1
+```
+
+Proven empirically 2026-08-06 — a zone-create attempt returns:
+
+```
+Requires permission "com.cloudflare.api.account.zone.create"
+```
+
+and a lookup for `dirmegle.com` returns `count 0`. So the routing command
+cannot work from here: `cloudflared tunnel route dns vintinuum dirmegle.com`
+does not error — it silently creates `dirmegle.com.vintaclectic.com` in the
+wrong zone. (Stray records from earlier verification were **deleted**; nothing
+was left behind.)
+
+**To let the machine finish this itself in future**, create an API token at
+Cloudflare → My Profile → API Tokens with **Zone → DNS → Edit** on
+`dirmegle.com`, and export it as `CLOUDFLARE_API_TOKEN`. Then the two records
+above can be created from the CLI without a dashboard visit.
+
+### Verifying it worked
+
+Check the **title**, never just the status code — both the parking page (200)
+and Error 1000 (403) can look like "the server answered":
 
 ```bash
-cloudflared tunnel route dns vintinuum dirmegle.com
-cloudflared tunnel route dns vintinuum www.dirmegle.com
+curl -s https://dirmegle.com | grep -o '<title>[^<]*</title>'
+# error 1000 (wrong):  <title>DNS points to prohibited IP | dirmegle.com | …</title>
+# ours       (right):  <title>Dirmegle - Free Random Video Chat | …</title>
 ```
 
 > The tunnel is pinned to `protocol: http2` on purpose — cloudflared's QUIC
