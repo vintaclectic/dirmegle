@@ -268,3 +268,64 @@ cp /path/to/dirmegle.db /backup/dirmegle-$(date +%Y%m%d).db
 ```bash
 0 2 * * * /path/to/backup-script.sh
 ```
+
+---
+
+## Troubleshooting
+
+### The API is "online" in pm2 but nothing answers on :4500
+
+Symptom: `pm2 list` shows `dirmegle-api` **online**, the process is holding
+`data/dirmegle.db` open, but `curl localhost:4500/health` returns nothing and
+`ss -ltn | grep 4500` shows no listener. Logs are **completely empty** — not
+even the first startup line.
+
+Since `v20260806-1300` this cannot happen silently: startup traces each step to
+stderr, so the last line printed names the step that did not finish.
+
+```bash
+pm2 logs dirmegle-api --lines 20 --nostream --err | grep '\[boot\]'
+# [boot] node=v22.22.0 NODE_ENV=production port=4500 env=/…/dirmegle/.env
+# [boot] initializing database
+# [boot] building server
+# [boot] binding 0.0.0.0:4500
+```
+
+If the trace stops after `building server`, the logger transport is the cause:
+`logger.transport` spawns a worker thread to load `pino-pretty`, and on this
+repo's WSL 9P mount (`/mnt/c`) that worker can block forever. The logger is
+constructed *before* the first log line, so the process wedges having printed
+nothing. Pretty logs are therefore opt-in — set `PRETTY_LOGS=1` only for local
+debugging, never in a service definition.
+
+### `node dist/index.js` hangs, but pm2 runs the same code fine
+
+Same root cause, reached a different way. pm2 injects `NODE_ENV=production`
+(see `ecosystem.config.cjs`), but the root `.env` ships `NODE_ENV=development`,
+and dotenv does not override a variable that is already set. So a bare
+`node dist/index.js` used to take the pretty-logger path while pm2 did not —
+identical code, opposite behaviour, depending only on how it was started.
+
+The transport is no longer tied to `NODE_ENV`, so both paths now behave the
+same. To run the API by hand next to a live pm2 instance, expect
+`EADDRINUSE` — that is the pm2 process still serving, and the error now says so.
+
+### A killed process leaves the SQLite WAL locked
+
+If the API was killed with `SIGKILL`, stale `dirmegle.db-shm` / `dirmegle.db-wal`
+files can remain and a fresh start blocks on the lock.
+
+```bash
+pm2 stop dirmegle-api
+pkill -f "dirmegle/packages/api/dist/index.js"
+sqlite3 packages/api/data/dirmegle.db "pragma wal_checkpoint(TRUNCATE);"
+pm2 restart dirmegle-api --update-env
+```
+
+### Where the secrets actually live
+
+The API loads **exactly one** env file: the **repo-root `.env`**, resolved
+relative to `packages/api/src/env.ts` — *not* the working directory.
+`packages/api/.env` is **never read**; real GitHub keys sat there unused for
+months. That file is now `packages/api/.env.README` explaining the trap. Put
+every secret in the root `.env`.
