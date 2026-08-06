@@ -8,6 +8,7 @@ import { Logo } from '@/components/ui/Logo'
 import { CountrySelector } from '@/components/ui/CountrySelector'
 import { useAuthStore } from '@/stores/authStore'
 import { cn } from '@/lib/utils'
+import { apiUrl } from '../lib/apiBase'
 
 type AuthMode = 'login' | 'register'
 
@@ -293,8 +294,7 @@ export function Auth() {
               size="lg"
               className="!bg-dark-800"
               onClick={() => {
-                const apiUrl = import.meta.env.VITE_API_URL || ''
-                window.location.href = `${apiUrl}/auth/google`
+                window.location.href = apiUrl(`/auth/google`)
               }}
             >
               <svg className="w-5 h-5 mr-2" viewBox="0 0 24 24">
@@ -322,8 +322,7 @@ export function Auth() {
               size="lg"
               className="!bg-dark-800"
               onClick={() => {
-                const apiUrl = import.meta.env.VITE_API_URL || ''
-                window.location.href = `${apiUrl}/auth/github`
+                window.location.href = apiUrl(`/auth/github`)
               }}
             >
               <svg className="w-5 h-5 mr-2" viewBox="0 0 24 24" fill="currentColor">

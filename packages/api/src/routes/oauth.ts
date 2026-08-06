@@ -386,6 +386,27 @@ export async function oauthRoutes(fastify: FastifyInstance): Promise<void> {
       return reply.redirect(`${FRONTEND_URL}/auth?error=oauth_failed`);
     }
   });
+
+  // ============ CAPABILITY PROBE ============
+
+  /**
+   * GET /api/auth/providers
+   * Tells the frontend which social logins are actually usable, so a button is
+   * never offered for a provider that will fail. A provider needs BOTH halves
+   * of its credential pair — a secret without a client id cannot authenticate.
+   *
+   * Public + credential-free by design: it reports only booleans, never the
+   * ids or secrets themselves.
+   */
+  fastify.get('/api/auth/providers', async (_request: FastifyRequest, reply: FastifyReply) => {
+    return reply.send({
+      success: true,
+      data: {
+        google: Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET),
+        github: Boolean(GITHUB_CLIENT_ID && GITHUB_CLIENT_SECRET),
+      },
+    });
+  });
 }
 
 export default oauthRoutes;

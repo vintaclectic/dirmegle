@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { useUserStore } from './userStore'
+import { apiUrl, readJson } from '../lib/apiBase'
 
 export interface User {
   id: string
@@ -49,14 +50,13 @@ export const useAuthStore = create<AuthState>()(
       login: async (email, password) => {
         set({ isLoading: true, error: null })
         try {
-          const apiUrl = import.meta.env.VITE_API_URL || ''
-          const response = await fetch(`${apiUrl}/auth/login`, {
+          const response = await fetch(apiUrl(`/auth/login`), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email, password }),
           })
 
-          const data = await response.json()
+          const data = await readJson(response)
 
           if (!response.ok || !data.success) {
             throw new Error(data.error?.message || data.message || 'Login failed')
@@ -99,14 +99,13 @@ export const useAuthStore = create<AuthState>()(
       register: async (username, email, password, sex, country, countryCode) => {
         set({ isLoading: true, error: null })
         try {
-          const apiUrl = import.meta.env.VITE_API_URL || ''
-          const response = await fetch(`${apiUrl}/auth/register`, {
+          const response = await fetch(apiUrl(`/auth/register`), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ username, email, password, sex, country, countryCode }),
           })
 
-          const data = await response.json()
+          const data = await readJson(response)
 
           if (!response.ok || !data.success) {
             throw new Error(data.error?.message || data.message || 'Registration failed')

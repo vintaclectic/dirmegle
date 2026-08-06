@@ -1,4 +1,6 @@
-const API_BASE = import.meta.env.VITE_API_URL || '/api'
+import { apiBase, readJson } from './apiBase'
+
+const API_BASE = apiBase()
 
 export interface ApiResponse<T = unknown> {
   success: boolean
@@ -45,7 +47,7 @@ class ApiClient {
       headers,
     })
 
-    const data = await response.json()
+    const data = await readJson<any>(response)
 
     if (!response.ok) {
       throw {

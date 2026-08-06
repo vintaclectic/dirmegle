@@ -8,6 +8,7 @@ import { LogoIcon } from '@/components/ui/Logo'
 import { CountrySelector } from '@/components/ui/CountrySelector'
 import { useAuthStore } from '@/stores/authStore'
 import { cn } from '@/lib/utils'
+import { apiUrl, readJson } from '../../lib/apiBase'
 
 type AuthMode = 'login' | 'register'
 
@@ -30,6 +31,29 @@ export function AuthModal({ isOpen, onClose, initialMode = 'login', onSuccess }:
   const [country, setCountry] = useState('')
   const [countryCode, setCountryCode] = useState('')
   const [localError, setLocalError] = useState<string | null>(null)
+
+  // Which social logins the server can actually complete. Start as `false` so a
+  // button is never rendered before we know it works — offering a provider that
+  // 500s is worse than not offering it at all.
+  const [providers, setProviders] = useState({ google: false, github: false })
+
+  useEffect(() => {
+    if (!isOpen) return
+    let cancelled = false
+    fetch(apiUrl('/auth/providers'))
+      .then(readJson<{ success: boolean; data?: { google: boolean; github: boolean } }>)
+      .then((res) => {
+        if (!cancelled && res.success && res.data) setProviders(res.data)
+      })
+      .catch(() => {
+        /* leave both disabled — the email lane still works */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isOpen])
+
+  const anySocial = providers.google || providers.github
 
   // Reset form when modal opens/closes
   useEffect(() => {
@@ -321,22 +345,32 @@ export function AuthModal({ isOpen, onClose, initialMode = 'login', onSuccess }:
                   </Button>
                 </form>
 
-                {/* Divider */}
-                <div className="flex items-center gap-4 my-6">
-                  <div className="flex-1 h-px bg-dark-700" />
-                  <span className="text-dark-500 text-sm">or continue with</span>
-                  <div className="flex-1 h-px bg-dark-700" />
-                </div>
+                {/* Divider — only when there is actually something below it */}
+                {anySocial && (
+                  <div className="flex items-center gap-4 my-6">
+                    <div className="flex-1 h-px bg-dark-700" />
+                    <span className="text-dark-500 text-sm">or continue with</span>
+                    <div className="flex-1 h-px bg-dark-700" />
+                  </div>
+                )}
 
-                {/* Social login */}
-                <div className="grid grid-cols-2 gap-3">
+                {/* Social login. The column count follows the number of usable
+                    providers so a single button fills its row instead of
+                    leaving a dead half-cell beside it. */}
+                {anySocial && (
+                <div
+                  className={cn(
+                    'grid gap-3',
+                    providers.google && providers.github ? 'grid-cols-2' : 'grid-cols-1'
+                  )}
+                >
+                  {providers.google && (
                   <Button
                     variant="secondary"
                     size="md"
                     className="!bg-dark-800"
                     onClick={() => {
-                      const apiUrl = import.meta.env.VITE_API_URL || ''
-                      window.location.href = `${apiUrl}/auth/google`
+                      window.location.href = apiUrl(`/auth/google`)
                     }}
                   >
                     <svg className="w-5 h-5 mr-2" viewBox="0 0 24 24">
@@ -359,13 +393,14 @@ export function AuthModal({ isOpen, onClose, initialMode = 'login', onSuccess }:
                     </svg>
                     Google
                   </Button>
+                  )}
+                  {providers.github && (
                   <Button
                     variant="secondary"
                     size="md"
                     className="!bg-dark-800"
                     onClick={() => {
-                      const apiUrl = import.meta.env.VITE_API_URL || ''
-                      window.location.href = `${apiUrl}/auth/github`
+                      window.location.href = apiUrl(`/auth/github`)
                     }}
                   >
                     <svg className="w-5 h-5 mr-2" viewBox="0 0 24 24" fill="currentColor">
@@ -373,7 +408,9 @@ export function AuthModal({ isOpen, onClose, initialMode = 'login', onSuccess }:
                     </svg>
                     GitHub
                   </Button>
+                  )}
                 </div>
+                )}
 
                 {/* Toggle mode */}
                 <p className="text-center mt-6 text-dark-400 text-sm">

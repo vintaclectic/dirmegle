@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { apiUrl, readJson } from '../lib/apiBase'
 
 interface ContactModalProps {
   isOpen: boolean
@@ -143,7 +144,6 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
     setError(null)
 
     try {
-      const apiUrl = import.meta.env.VITE_API_URL || ''
 
       // Create FormData for file upload
       // Prepend Dirmegle to subject for email sorting
@@ -159,13 +159,13 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
         submitData.append(`attachment_${i}`, file)
       })
 
-      const response = await fetch(`${apiUrl}/api/contact`, {
+      const response = await fetch(apiUrl(`/api/contact`), {
         method: 'POST',
         body: submitData,
       })
 
       if (!response.ok) {
-        const data = await response.json()
+        const data = await readJson(response)
         throw new Error(data.error?.message || 'Failed to send message')
       }
 

@@ -25,6 +25,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { useUserStore } from '@/stores/userStore'
 import { useAuthModal } from '@/components/auth'
 import { cn } from '@/lib/utils'
+import { apiUrl, readJson } from '../lib/apiBase'
 
 interface SocialLink {
   platform: string
@@ -122,7 +123,6 @@ export function EditProfile() {
     setSuccess(false)
 
     try {
-      const apiUrl = import.meta.env.VITE_API_URL || ''
 
       // Get auth token from localStorage
       const authData = localStorage.getItem('dirmegle-auth')
@@ -184,7 +184,7 @@ export function EditProfile() {
         return
       }
 
-      const response = await fetch(`${apiUrl}/api/users/me`, {
+      const response = await fetch(apiUrl(`/api/users/me`), {
         method: 'PATCH',
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -193,7 +193,7 @@ export function EditProfile() {
         body: JSON.stringify(updatePayload),
       })
 
-      const data = await response.json()
+      const data = await readJson(response)
 
       if (!response.ok) {
         throw new Error(data.error?.message || data.error?.details?.[0]?.message || 'Failed to update profile')

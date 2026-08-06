@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { apiUrl, readJson } from '../lib/apiBase'
 
 export type NotificationType =
   | 'karma_update'
@@ -79,8 +80,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
 
     set({ isLoading: true, error: null })
     try {
-      const apiUrl = import.meta.env.VITE_API_URL || ''
-      const response = await fetch(`${apiUrl}/notifications?limit=50`, {
+      const response = await fetch(apiUrl(`/notifications?limit=50`), {
         headers: { Authorization: `Bearer ${token}` },
       })
 
@@ -90,7 +90,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
         return
       }
 
-      const data = await response.json()
+      const data = await readJson(response)
       if (!response.ok || !data.success) {
         throw new Error(data.error?.message || 'Failed to fetch notifications')
       }
@@ -113,8 +113,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
     if (!token || notificationAuthFailed) return
 
     try {
-      const apiUrl = import.meta.env.VITE_API_URL || ''
-      const response = await fetch(`${apiUrl}/notifications/unread-count`, {
+      const response = await fetch(apiUrl(`/notifications/unread-count`), {
         headers: { Authorization: `Bearer ${token}` },
       })
 
@@ -124,7 +123,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
         return
       }
 
-      const data = await response.json()
+      const data = await readJson(response)
       if (response.ok && data.success) {
         set({ unreadCount: data.data.count })
       }
@@ -138,8 +137,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
     if (!token) return
 
     try {
-      const apiUrl = import.meta.env.VITE_API_URL || ''
-      const response = await fetch(`${apiUrl}/notifications/${id}/read`, {
+      const response = await fetch(apiUrl(`/notifications/${id}/read`), {
         method: 'PATCH',
         headers: { Authorization: `Bearer ${token}` },
       })
@@ -162,8 +160,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
     if (!token) return
 
     try {
-      const apiUrl = import.meta.env.VITE_API_URL || ''
-      const response = await fetch(`${apiUrl}/notifications/read-all`, {
+      const response = await fetch(apiUrl(`/notifications/read-all`), {
         method: 'PATCH',
         headers: { Authorization: `Bearer ${token}` },
       })
@@ -184,8 +181,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
     if (!token) return
 
     try {
-      const apiUrl = import.meta.env.VITE_API_URL || ''
-      const response = await fetch(`${apiUrl}/notifications/${id}`, {
+      const response = await fetch(apiUrl(`/notifications/${id}`), {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       })
@@ -209,8 +205,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
     if (!token) return
 
     try {
-      const apiUrl = import.meta.env.VITE_API_URL || ''
-      const response = await fetch(`${apiUrl}/notifications/clear`, {
+      const response = await fetch(apiUrl(`/notifications/clear`), {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       })

@@ -7,9 +7,11 @@ import { KarmaTokenStore } from '../lib/blindSignature'
 import { useUserStore } from '../stores/userStore'
 import { useAuthStore } from '../stores/authStore'
 
-// Empty means same-origin (the tunnel proxies /api). See socketStore.ts — `||`
-// would turn that empty into localhost and point users at their own machine.
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:4500'
+// Resolved centrally so an empty VITE_API_URL means "same origin, /api prefix"
+// instead of localhost (which would point every user at their own machine) or a
+// bare '' (which 404s with an empty body). See lib/apiBase.ts.
+import { apiUrl } from '../lib/apiBase'
+
 
 export function useKarmaRedemption() {
   const [isRedeeming, setIsRedeeming] = useState(false)
@@ -36,7 +38,7 @@ export function useKarmaRedemption() {
 
       for (const { token: karmaToken, signature, amount } of tokens) {
         try {
-          const response = await fetch(`${API_URL}/api/karma/blind/redeem`, {
+          const response = await fetch(apiUrl('/karma/blind/redeem'), {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
