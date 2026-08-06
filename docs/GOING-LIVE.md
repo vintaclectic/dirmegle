@@ -1,13 +1,13 @@
 # Going live
 
-**The app is live, public, and working right now at
-https://dirmegle.vintaclectic.com** — proven end-to-end over public HTTPS.
+**The app is live, public, and working right now at https://dirmegle.com** —
+proven end-to-end over public HTTPS on the apex domain itself.
 
-The only thing left is pointing the vanity domain `dirmegle.com` at it. That is
-blocked by a Cloudflare **account boundary**, not by DNS or code: the zone and
-the tunnel live in different accounts, and Cloudflare refuses to point one
-account's hostname at another's — see
-[Step 1](#step-1--pointing-dirmeglecom-at-it-owner-action-2-minutes).
+The long-running `dirmegle.com` blocker is **RESOLVED**. It was a Cloudflare
+account boundary, never DNS or code: the zone and the tunnel lived in different
+accounts, and Cloudflare refuses to point one account's hostname at another's.
+The fix was to give DirMegle its **own tunnel inside its own account** — see
+[Step 1](#step-1--dirmeglecom-resolved).
 
 ## Current state (verified 2026-08-06)
 
@@ -17,14 +17,15 @@ account's hostname at another's — see
 | Signaling (`:4501`) | ✅ `dirmegle-signaling` under pm2, `/health` 200, live queue depth |
 | Frontend (`:4502`) | ✅ production build serving 200 |
 | Host bots | ✅ `dirmegle-hostbots` online (`BOT_MODE=host`) |
-| **Public URL** | ✅ **LIVE — https://dirmegle.vintaclectic.com (200)** |
+| **Public URL** | ✅ **LIVE — https://dirmegle.com (200)**, plus `www` and `dirmegle.vintaclectic.com` |
+| DirMegle tunnel | ✅ `dirmegle-tunnel` under pm2, 4 edge connections registered |
 | **Never-wait-alone** | ✅ **e2e PASS over the PUBLIC origin** — a lone queued user was matched by a summoned host bot |
 | Billing | ✅ **LIVE** — `mode: live`, $7.77/mo + $70/yr, both intervals active |
 | Stripe webhook | ✅ signed event accepted + handled; **forged signature rejected 400** |
 | Single-origin proxy | ✅ `/api`, `/api/billing/status`, and the socket handshake all 200 through `:4502` |
 | GitHub | ✅ **PUBLIC** — `vintaclectic/dirmegle`, MIT licensed |
 | TURN | ⚠️ endpoint built (`GET /api/ice`), credentials not yet supplied — [Step 2](#step-2--turn-credentials) |
-| `dirmegle.com` vanity domain | ⚠️ **our zone IS authoritative**, but zone and tunnel are in different Cloudflare accounts, so every cross-account record is refused (1014/1033) — [Step 1](#step-1--pointing-dirmeglecom-at-it-owner-action-2-minutes) |
+| `dirmegle.com` vanity domain | ✅ **RESOLVED — serves the app directly** via a second tunnel co-located with the zone ([Step 1](#step-1--dirmeglecom-resolved)) |
 
 ## The deployed architecture: ONE origin
 
@@ -45,107 +46,118 @@ the queue spins forever while every health check reports green).
 
 ## THE APP IS LIVE AND PUBLIC RIGHT NOW
 
-**https://dirmegle.vintaclectic.com** — open it in any browser, anywhere.
+**https://dirmegle.com** — open it in any browser, anywhere.
 
 This is the real app on the real internet, not a localhost demo. Verified
-2026-08-06 by registering a brand-new account over public HTTPS, joining the
-solo queue **alone**, and getting matched by a summoned host bot:
+2026-08-06 by registering brand-new accounts **against the apex domain over
+public HTTPS**, joining the solo queue **alone**, and getting matched by a
+summoned host bot — three consecutive runs, all exit 0:
 
 ```
-REGISTERED e2eprobe35218
-SOCKET_CONNECTED
-QUEUE_JOINED (alone)
-QUEUED_ACK {"queuePosition":1,"estimatedWait":5}
-MATCHED {"id":"dad4d03f-…","mode":"solo","participants":[…]}   exit 0
+$ API_URL=https://dirmegle.com SIGNALING_URL=https://dirmegle.com \
+    node packages/testbot/e2e-lonely-user.mjs
+
+[e2e] registered e2e019065215
+[e2e] connected as e2e019065215; joining "solo" queue ALONE
+[e2e] queued, position 1
+[e2e] MATCH FOUND matchId=e006876f-06ca-48c6-88e6-1188efe8bb8b
+[e2e] PASS — expected a match, got a match      exit 0
 ```
 
 That is the never-wait-alone guarantee proven **through Cloudflare over the
-public path a real user takes** — not against localhost. `dirmegle.com` below
-is a vanity-domain step, not a functionality blocker.
+exact path a real user takes**, on the canonical domain — not against localhost
+and not on a fallback hostname.
 
-## Step 1 — pointing `dirmegle.com` at it (owner action, ~2 minutes)
+## Step 1 — `dirmegle.com` (RESOLVED)
 
-**The real cause, re-proven 2026-08-06 with the owner-supplied API token: our
-zone IS the authoritative one. The blocker is not DNS ownership — it is that
-the zone and the tunnel live in two different Cloudflare accounts, and
-Cloudflare forbids pointing one account's hostname at another's.**
+**Solved 2026-08-06.** `https://dirmegle.com` and `https://www.dirmegle.com`
+both serve the app directly (200, correct `<title>`, `/api/plans` 200,
+`/socket.io` 200, `/api/ice` correctly gated 401).
 
-This corrects an earlier revision of this doc, which concluded a rival
-`anuj`/`may` zone was serving traffic. That conclusion came from querying a
-probe record before it had propagated. Re-run after propagation, the result
-inverts.
+**The cause was never DNS ownership.** Our zone was authoritative the whole
+time. The blocker was that the zone and the tunnel lived in two different
+Cloudflare accounts, and Cloudflare forbids pointing one account's hostname at
+another's. The fix was therefore not a DNS record — it was **putting a tunnel
+inside the same account as the zone.**
 
-### How this was proven (not guessed)
+### The fix, exactly as applied
 
-A TXT record was written into the editable zone, then queried directly against
-all four nameservers *and* against public DNS, after allowing propagation:
+The owner created a tunnel in the **DirMegle** Cloudflare account and supplied
+its service token. That token is a base64 JSON blob carrying everything needed
+to run the tunnel headlessly — no browser `cloudflared tunnel login` required:
 
-```
-_seat1probe.dirmegle.com
-  brenda.ns.cloudflare.com  → rcode 0, 1 answer   ← our zone answers
-  merlin.ns.cloudflare.com  → rcode 0, 1 answer   ← our zone answers
-  anuj.ns.cloudflare.com    → rcode 3 (NXDOMAIN)
-  may.ns.cloudflare.com     → rcode 3 (NXDOMAIN)
-
-public resolver (1.1.1.1 DoH) → Status 0, "seat1-verify"   ← THE WORLD READS OUR ZONE
+```jsonc
+{ "a": "<AccountTag>", "t": "<TunnelID>", "s": "<TunnelSecret>" }
 ```
 
-The last line is the one that matters: a record we wrote is visible to the open
-internet. Our zone is authoritative. (The probe was deleted afterwards.)
+Decoding it into `~/.cloudflared/<TunnelID>.json` as
+`{AccountTag, TunnelID, TunnelSecret}` produces a valid credentials file. The
+decisive check: the token's **AccountTag matched the account that owns the
+`dirmegle.com` zone** — that co-location is the entire fix.
 
-The registrar delegates to `brenda`/`merlin`, which is exactly our zone. The
-Cloudflare dashboard's "not active yet" banner and the zone's `moved` status are
-**stale metadata**, not the live truth — the apex resolves to our zone's proxy
-IPs (`172.67.218.148` / `104.21.86.113`), which differ from
-`dirmegle.vintaclectic.com`'s.
+Then:
 
-### The actual blocker: three accounts, two disjoint credentials
+1. `~/.cloudflared/dirmegle.yml` — its own config, ingress `dirmegle.com` and
+   `www.dirmegle.com` → `http://localhost:4502`, pinned to `protocol: http2`.
+2. Apex and `www` CNAMEs repointed to `<TunnelID>.cfargotunnel.com`, proxied.
+   **Both were accepted with no 1014/1033** — the proof the boundary was gone.
+3. `pm2 start ~/cloudflared --name dirmegle-tunnel -- tunnel --config
+   ~/.cloudflared/dirmegle.yml run`, then `pm2 save`.
 
-| Thing | Account | Reachable by |
-|---|---|---|
-| `dirmegle.com` zone | `DirMegle` (`0cbb17c0…`) | the owner-supplied API token |
-| the tunnel + `vintaclectic.com` | `a500348d…` | `~/.cloudflared/cert.pem` |
+**Two tunnels now run side by side, and that is correct, not redundant:** a
+`cloudflared` process is bound to exactly one tunnel's credentials, so two
+Cloudflare accounts cannot share one daemon.
 
-Neither credential can see the other's account. Verified: the cert token's zone
-lookup for `dirmegle.com` returns **count 0**; the API token cannot create
-tunnels, Workers, rulesets, or page rules (`Authentication error` / `9109`).
+| Tunnel | pm2 name | Account | Serves |
+|---|---|---|---|
+| `7c8708e8…` | `dirmegle-tunnel` | DirMegle (`0cbb17c0…`) | `dirmegle.com`, `www.dirmegle.com` |
+| `d911c951…` | `vintinuum-named-tunnel` | `a500348d…` | `api`/`board`/`dirmegle`.`vintaclectic.com`, `app.dirhaven.com` |
 
-### Every DNS-only route was tried, and each fails for a documented reason
+The dead `dirmegle.com` / `www` entries were removed from the *old* tunnel's
+config: that account can never serve them, so leaving them would be dead config
+quietly shadowing the truth.
+
+### Why the earlier diagnoses were wrong (keep this — the traps repeat)
+
+**Trap 1 — the 200 that isn't yours.** A GoDaddy parking page returns 200. Check
+the `<title>`, never the status code alone.
+
+**Trap 2 — querying a probe before it propagates.** A TXT record read back too
+soon returns NXDOMAIN, which looks *exactly* like a rival zone serving traffic.
+That false signal produced an earlier "two duplicate zones" misdiagnosis. Always
+allow ~30s, then read from a public resolver:
+
+```bash
+curl -s "https://cloudflare-dns.com/dns-query?name=_probe.dirmegle.com&type=TXT" \
+  -H 'accept: application/dns-json'
+# Status 0 + your value → the zone you just edited IS authoritative
+```
+
+**Trap 3 — trusting the dashboard.** The "not active on Cloudflare yet" banner
+and the zone's `moved` status were **stale metadata** while the zone was in fact
+answering the open internet.
+
+This corrects two earlier revisions of this doc: one concluded a rival
+`anuj`/`may` zone was serving traffic (it was a probe read before it had
+propagated), and one concluded the domain needed to move registrars (it did
+not — it needed a tunnel in its own account).
+
+### The rules that made every DNS-only attempt fail
+
+Kept because they explain *why* no record could have worked, and they will
+bite again on the next domain:
 
 | Attempt | Result | Why |
 |---|---|---|
 | `A` → Cloudflare IPs | **1000** | "DNS points to prohibited IP" — can't proxy to itself |
-| proxied `CNAME` → `dirmegle.vintaclectic.com` | **1014** | cross-account proxied CNAME is banned |
-| DNS-only `CNAME` → same | **1014** | grey cloud does not exempt it |
+| proxied `CNAME` → another account's hostname | **1014** | cross-account proxied CNAME is banned |
+| DNS-only `CNAME` → same | **1014** | grey cloud does **not** exempt it |
 | proxied `CNAME` → `<id>.cfargotunnel.com` | **1033** | tunnel resolves only inside its own account |
 | `A` → origin WAN IP | unreachable | residential IP, no port forwarding (and unsafe) |
 | Cloudflare for SaaS custom hostname | unavailable | needs a paid plan + broader token scope |
 
-This is not a missing step — it is a structural rule. **No record writable with
-the current token can make `dirmegle.com` serve the app.**
-
-### The owner action that finishes it — pick ONE
-
-1. **Move the tunnel's hostnames into the DirMegle account (recommended).** In
-   the DirMegle Cloudflare account, create a tunnel (Zero Trust → Networks →
-   Tunnels), then run `cloudflared tunnel login` on this machine while logged
-   into *that* account and re-route. One account owns both, and the cross-account
-   rule stops applying.
-2. **Add `dirmegle.com` to the account that owns the tunnel** (`a500348d…`, the
-   one holding `vintaclectic.com`), then point the registrar's nameservers at the
-   pair that account assigns. Then `cloudflared tunnel route dns` works directly.
-3. **Issue a broader API token in the DirMegle account** (Zone → DNS → Edit *plus*
-   Account → Workers Scripts → Edit, or Zone → Zone Settings/Rulesets → Edit) so a
-   redirect rule or Worker can forward `dirmegle.com` →
-   `https://dirmegle.vintaclectic.com`.
-
-Options 1 and 2 make `dirmegle.com` serve the app directly. Option 3 makes it
-redirect. `packages/frontend/vite.config.ts` already allowlists `dirmegle.com`
-and `www.dirmegle.com`, so **none of them need a code change or rebuild.**
-
-The apex and `www` CNAMEs are left **proxied** and pointing at
-`dirmegle.vintaclectic.com`, so option 1 or 2 goes live the moment the account
-boundary is removed.
+These are structural rules, not misconfigurations. **Same-account routing is
+the only fix for 1014/1033** — which is exactly what was done above.
 
 ### Verifying it worked
 
@@ -162,19 +174,18 @@ If a bare `error code: NNNN` comes back instead of a title, read it literally �
 (**DNS-only does NOT fix this — only same-account routing does**), `1033` =
 `cfargotunnel.com` target from outside the tunnel's account.
 
-Confirm which zone is authoritative by writing a record and reading it back from
-the open internet — status codes and dashboard banners both lie here:
+The full green check, and the one to re-run after any deploy:
 
 ```bash
-# after adding a TXT record, allow ~30s for propagation before trusting a NXDOMAIN
-curl -s "https://cloudflare-dns.com/dns-query?name=_probe.dirmegle.com&type=TXT" \
-  -H 'accept: application/dns-json'
-# Status 0 + your value  → the zone you just edited IS authoritative
+curl -s -o /dev/null -w "%{http_code}\n" https://dirmegle.com/                        # 200
+curl -s -o /dev/null -w "%{http_code}\n" https://www.dirmegle.com/                    # 200
+curl -s -o /dev/null -w "%{http_code}\n" https://dirmegle.com/api/plans               # 200
+curl -s -o /dev/null -w "%{http_code}\n" "https://dirmegle.com/socket.io/?EIO=4&transport=polling"  # 200
+curl -s -o /dev/null -w "%{http_code}\n" https://dirmegle.com/api/ice                 # 401 (gated — correct)
 ```
 
-Querying too soon after the write returns NXDOMAIN and reads exactly like a
-rival zone serving traffic. That false signal is what produced the earlier
-"two zones" misdiagnosis — always let the record propagate first.
+`/api/ice` returning **401 is the pass**, not a failure: ICE credentials must
+never be served unauthenticated.
 
 > The tunnel is pinned to `protocol: http2` on purpose — cloudflared's QUIC
 > path drops WebSocket `Upgrade` headers, which would break matchmaking
@@ -233,8 +244,14 @@ pm2 restart dirmegle-api --update-env         # --update-env or .env changes
 pm2 restart dirmegle-signaling                # are silently ignored
 ```
 
-Then re-verify the guarantee that matters most:
+Then re-verify the guarantee that matters most — **against the public apex**,
+not localhost, because a localhost pass can hide a broken edge/DNS path:
 
 ```bash
-node packages/testbot/e2e-lonely-user.mjs     # must exit 0
+API_URL=https://dirmegle.com SIGNALING_URL=https://dirmegle.com \
+  node packages/testbot/e2e-lonely-user.mjs   # must exit 0
 ```
+
+If the tunnel itself needs a bounce: `pm2 restart dirmegle-tunnel`. Confirm it
+re-registered before trusting it (`pm2 logs dirmegle-tunnel --nostream | grep
+"Registered tunnel connection"` — expect 4).

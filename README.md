@@ -4,15 +4,15 @@
 
 *You never know who's next.*
 
-### ▶ Try it live: **https://dirmegle.vintaclectic.com**
+### ▶ Try it live: **https://dirmegle.com**
 
 Open, sign up, hit start — you get matched. Even if you're the only person
 online: **you never wait alone.** When the queue is empty, an AI host bot is
 summoned to meet you, so the room is never dead. See
 [Never-wait-alone](#never-wait-alone) for how that works.
 
-*(`dirmegle.com` is being pointed at this same app — see
-[docs/GOING-LIVE.md](docs/GOING-LIVE.md).)*
+*(`https://dirmegle.vintaclectic.com` serves the same app as a secondary
+origin. Both are live; the apex is the canonical address.)*
 
 ---
 
