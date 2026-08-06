@@ -6,15 +6,22 @@ module.exports = {
       name: 'dirmegle-api',
       cwd: `${BASE}/packages/api`,
       script: 'dist/index.js',
-      instances: 'max',
-      exec_mode: 'cluster',
+      // SINGLE fork instance, deliberately. The API is backed by better-sqlite3
+      // against one local file (packages/api/data/dirmegle.db). Under
+      // instances:'max' pm2 forked 8 cluster workers; only one can bind :4500,
+      // so the other 7 died on EADDRINUSE and pm2 respawned them forever
+      // (27 restarts observed 2026-08-06). Even had they bound, 8 processes
+      // sharing one SQLite file over the /mnt/c 9P bridge is a write-lock
+      // disaster. One process owns the port and the DB.
+      instances: 1,
+      exec_mode: 'fork',
       env: {
         NODE_ENV: 'production',
         PORT: 4500
       },
-      watch: ['dist'],
-      watch_delay: 1000,
-      ignore_watch: ['node_modules', 'logs', '*.log'],
+      // watch is OFF in production: it made every rebuild restart the API
+      // mid-request, dropping live users. Deploys restart explicitly.
+      watch: false,
       max_memory_restart: '500M',
       error_file: `${BASE}/logs/api-error.log`,
       out_file: `${BASE}/logs/api-out.log`,
