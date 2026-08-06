@@ -7,7 +7,7 @@
 // routes/ice.ts) snapshot process.env into consts at module top-level, and ESM
 // evaluates imports in order — so the .env has to be loaded by an *imported
 // module*, not by a statement in this file, which would run too late.
-import { assertProductionSecrets } from './env.js';
+import { assertProductionSecrets, envLoaded, envPath } from './env.js';
 
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
@@ -44,10 +44,26 @@ const FRONTEND_URL = process.env.FRONTEND_URL || `http://localhost:${CONFIG.FRON
 async function buildServer() {
   const isDev = NODE_ENV !== 'production';
 
+  // Pretty logging is a convenience, and it must never be able to stop the
+  // server from starting.
+  //
+  // `transport` makes pino spawn a worker thread that loads pino-pretty. On a
+  // WSL 9P mount (the repo lives under /mnt/c) that worker can block forever
+  // resolving its module, and because the logger is constructed BEFORE the
+  // first log line is written, the process hangs having printed absolutely
+  // nothing — no error, no stack, no "Initializing database". It just sits
+  // there while pm2 reports the process "online" and the port never binds.
+  // That failure is near-impossible to diagnose from the symptom alone.
+  //
+  // So the transport is opt-in (PRETTY_LOGS=1) rather than the dev default.
+  // Plain JSON logs are the safe default everywhere: identical information,
+  // zero worker threads, and it always starts.
+  const usePrettyLogs = process.env.PRETTY_LOGS === '1';
+
   const fastify = Fastify({
-    logger: isDev
+    logger: usePrettyLogs
       ? {
-          level: 'debug',
+          level: process.env.LOG_LEVEL || 'debug',
           transport: {
             target: 'pino-pretty',
             options: {
@@ -58,7 +74,7 @@ async function buildServer() {
           },
         }
       : {
-          level: 'info',
+          level: process.env.LOG_LEVEL || (isDev ? 'debug' : 'info'),
         },
     trustProxy: true,
   });
@@ -259,19 +275,30 @@ async function buildServer() {
 async function start() {
   let server;
 
+  // Emitted before ANY other work so that a boot which dies or wedges still
+  // leaves evidence of how far it got. stderr is unbuffered when piped, unlike
+  // stdout, so this survives a hard kill.
+  console.error(
+    `[boot] node=${process.version} NODE_ENV=${NODE_ENV} port=${PORT} ` +
+      `env=${envLoaded ? envPath : 'ambient (no .env found)'}`
+  );
+
   try {
     // Fail closed before anything else: booting production on a default JWT
     // secret is worse than not booting at all.
     assertProductionSecrets();
 
     // Initialize database
-    console.log('[Server] Initializing database...');
+    console.error('[boot] initializing database');
     initDatabase();
 
     // Build and start server
+    console.error('[boot] building server');
     server = await buildServer();
 
+    console.error(`[boot] binding ${HOST}:${PORT}`);
     await server.listen({ port: PORT, host: HOST });
+    console.error('[boot] listening');
 
     console.log(`
   ╔════════════════════════════════════════════════════════════╗
@@ -298,6 +325,19 @@ async function start() {
   ╚════════════════════════════════════════════════════════════╝
     `);
   } catch (error) {
+    // EADDRINUSE is by far the most common start failure in practice (a pm2
+    // instance is already serving, or a previous run was killed without
+    // releasing the port). The raw stack tells you nothing useful, so name the
+    // cause and the fix instead.
+    if ((error as NodeJS.ErrnoException)?.code === 'EADDRINUSE') {
+      console.error(
+        `[Server] Port ${PORT} is already in use — another API instance is ` +
+          `running. This is usually the pm2 process 'dirmegle-api'. ` +
+          `Check with:  pm2 list   /   ss -ltnp | grep ${PORT}`
+      );
+      process.exit(1);
+    }
+
     console.error('[Server] Failed to start:', error);
     process.exit(1);
   }
