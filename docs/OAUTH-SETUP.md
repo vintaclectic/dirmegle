@@ -1,6 +1,6 @@
 # OAuth Setup — Google & GitHub
 
-## Current state (2026-08-06)
+## Current state (re-verified live 2026-08-07)
 
 | Provider | Status | What's missing |
 |---|---|---|
@@ -72,12 +72,29 @@ curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" https://dirmegle.com/ap
 
 ---
 
-## Google — create the missing client ID (5 minutes)
+## Google — recover the missing client ID (5 minutes)
 
-**First, the question you asked: can we reuse a Google key from another
-project?** Checked 2026-08-06 — **no.** Every other project's `.env` on this
-machine was searched for a populated `GOOGLE_CLIENT_ID` and none exists, so
-there is nothing to borrow. This client ID has to be created once, below.
+**Try this first — the client probably already exists.** The `GOOGLE_CLIENT_SECRET`
+in the root `.env` starts with `GOCSPX-`, a prefix **only Google issues**. That
+means a real DirMegle OAuth client was already created at some point and only
+*half* the credential was pasted — the secret landed, the ID never did. A secret
+without its ID cannot authenticate, which is the whole reason Google login is off.
+
+So before creating anything new:
+
+1. Open <https://console.cloud.google.com/apis/credentials>.
+2. Look under **OAuth 2.0 Client IDs** for the existing DirMegle entry.
+3. If it's there, copy its **Client ID**, paste it into the root `.env` as
+   `GOOGLE_CLIENT_ID=`, and skip to step 6 below. Confirm its **Authorised
+   redirect URIs** contains `https://dirmegle.com/api/auth/google/callback`.
+   - If the console shows a *different* secret than the one in `.env`, take the
+     new one — ID and secret must come from the **same** client.
+
+Only if no such client exists, create one with the full walkthrough below.
+
+**Can we reuse a Google key from another project?** Checked 2026-08-06, re-checked
+2026-08-07 — **no.** Every other project's `.env` on this machine was searched for
+a populated `GOOGLE_CLIENT_ID` and none exists, so there is nothing to borrow.
 
 Worth knowing even if one had turned up: a Google OAuth client is bound to its
 **authorised redirect URIs**. Another project's client would reject
