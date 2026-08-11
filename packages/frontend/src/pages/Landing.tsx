@@ -81,8 +81,19 @@ export function Landing() {
         ]}
       />
 
-      {/* Animated background with luxury feel - deferred for faster initial paint */}
-      <div className="fixed inset-0 pointer-events-none">
+      {/*
+        Animated background — deferred for faster initial paint.
+
+        `overflow-hidden` is load-bearing, not cosmetic: the decorative blur orbs
+        inside are up to 500px wide and deliberately positioned to bleed past the
+        edges for the glow effect. Without clipping here they extended the
+        document's scroll width beyond the viewport at EVERY breakpoint (a 1920px
+        window reported a 1957px scrollWidth), producing a horizontal scrollbar
+        and a few pixels of dead space on the right of every page. Clipping the
+        container keeps the glow exactly as designed while making the overflow
+        structurally impossible.
+      */}
+      <div className="fixed inset-0 overflow-hidden pointer-events-none">
         {/* Grid pattern with gold tint - lightweight, renders immediately */}
         <div
           className="absolute inset-0 opacity-[0.03]"
@@ -285,11 +296,27 @@ export function Landing() {
                 </div>
               </div>
 
-              {/* Floating elements with luxury styling */}
+              {/*
+                Floating accent badges.
+
+                These previously sat at `-top-6 -right-6` / `-bottom-4 -left-4`,
+                whose negative offsets pushed them OUTSIDE their container and
+                past the right edge of the viewport — the page reported a
+                horizontal scrollWidth larger than the window at every single
+                breakpoint from 320px to 1920px, which is exactly the overflow
+                the No-Collision Law forbids.
+
+                Now they are inset INSIDE the container (positive offsets), so
+                they float over the card they decorate — which is intentional and
+                self-contained — and can never cross the viewport edge or push
+                the document wide at any width. The `y` animation is ±10px and
+                the inset is 12-16px, so even at animation extremes they stay in
+                bounds.
+              */}
               <motion.div
                 animate={{ y: [0, -10, 0] }}
                 transition={{ duration: 3, repeat: Infinity }}
-                className="absolute -top-6 -right-6 px-4 py-3 rounded-xl bg-glass-gold border border-gold-500/30 backdrop-blur-xl shadow-glow-gold"
+                className="absolute top-3 right-3 px-4 py-3 rounded-xl bg-glass-gold border border-gold-500/30 backdrop-blur-xl shadow-glow-gold"
               >
                 <div className="flex items-center gap-2">
                   <Gamepad2 className="w-5 h-5 text-gold-400" />
@@ -297,15 +324,25 @@ export function Landing() {
                 </div>
               </motion.div>
 
+              {/*
+                "Global Matching" sits BELOW the card in normal flow rather than
+                floating on it.
+
+                Inset absolutely at `bottom-4 left-3` it landed squarely on the
+                mock grid's "User 3" status pill — two readable strings in the
+                same 33px, which is the exact failure the No-Collision Law names.
+                There is no inset that is both inside the viewport AND clear of
+                the mock video tiles, because the card is full of content to its
+                edges. So this badge stops being an overlay: it gets its own row,
+                its own space, and collides with nothing at any width.
+              */}
               <motion.div
-                animate={{ y: [0, 10, 0] }}
+                animate={{ y: [0, 6, 0] }}
                 transition={{ duration: 4, repeat: Infinity }}
-                className="absolute -bottom-4 -left-4 px-4 py-3 rounded-xl bg-glass-gold border border-gold-500/30 backdrop-blur-xl shadow-glow-gold"
+                className="mt-4 inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-glass-gold border border-gold-500/30 backdrop-blur-xl shadow-glow-gold"
               >
-                <div className="flex items-center gap-2">
-                  <Globe className="w-5 h-5 text-gold-400" />
-                  <span className="text-sm font-medium text-gold-200">Global Matching</span>
-                </div>
+                <Globe className="w-5 h-5 text-gold-400" />
+                <span className="text-sm font-medium text-gold-200">Global Matching</span>
               </motion.div>
             </motion.div>
           </div>
