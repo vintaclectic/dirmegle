@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/Button'
 import { Logo, LogoIcon } from '@/components/ui/Logo'
 import { ContactModal } from '@/components/ContactModal'
 import { LivePulse, ReferralWelcome } from '@/components/growth'
+import { useEngagementTracker, trackStep } from '@/hooks/useFunnel'
 import { SEO, getOrganizationSchema, getWebSiteSchema, getWebApplicationSchema, getFAQSchema, getHowToSchema } from '@/components/SEO'
 
 // Lazy load heavy effects - defer until after initial paint
@@ -41,6 +42,23 @@ const LazyEffects = ({ children }: { children: React.ReactNode }) => {
 export function Landing() {
   const navigate = useNavigate()
   const [showContactModal, setShowContactModal] = useState(false)
+
+  /**
+   * Funnel instrumentation. `engaged` distinguishes a real visitor from a
+   * bounce, which is the only way to tell a bad CHANNEL from a bad PAGE — those
+   * have opposite fixes and guessing wrong costs months.
+   */
+  useEngagementTracker()
+
+  /**
+   * Every conversion CTA routes through here rather than calling navigate()
+   * directly, so the `cta` step can never be forgotten when a button is added.
+   * Tracking that lives in one place is tracking that stays correct.
+   */
+  const goStart = (path: string) => {
+    trackStep('cta')
+    navigate(path)
+  }
   const [effectsLoaded, setEffectsLoaded] = useState(false)
   const [Effects, setEffects] = useState<{
     SparkleEffect: any
@@ -139,7 +157,7 @@ export function Landing() {
             Sign In
           </Button>
           <Button
-            onClick={() => navigate('/auth?register=true')}
+            onClick={() => goStart('/auth?register=true')}
             className="bg-gradient-to-r from-gold-500 via-gold-400 to-gold-500 hover:from-gold-400 hover:via-gold-300 hover:to-gold-400 text-dark-950 font-semibold shadow-glow-gold"
           >
             Get Started
@@ -201,7 +219,7 @@ export function Landing() {
                 <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
                   <Button
                     size="xl"
-                    onClick={() => navigate('/lobby')}
+                    onClick={() => goStart('/lobby')}
                     rightIcon={<ArrowRight size={20} />}
                     className="bg-gradient-to-r from-gold-500 via-gold-400 to-gold-500 hover:from-gold-400 hover:via-gold-300 hover:to-gold-400 text-dark-950 font-bold shadow-glow-gold-lg hover:shadow-glow-gold-xl transition-all"
                   >
@@ -465,7 +483,7 @@ export function Landing() {
               <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
                 <Button
                   size="xl"
-                  onClick={() => navigate('/lobby')}
+                  onClick={() => goStart('/lobby')}
                   rightIcon={<ArrowRight size={20} />}
                   className="bg-gradient-to-r from-gold-500 via-gold-400 to-gold-500 hover:from-gold-400 hover:via-gold-300 hover:to-gold-400 text-dark-950 font-bold shadow-glow-gold-lg hover:shadow-glow-gold-xl transition-all"
                 >

@@ -38,6 +38,7 @@
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
 import { getDatabase } from '../db/index.js';
+import { planNextPost, markUsed } from './trickle.js';
 
 /**
  * The spine lives outside this repo (it is machine-wide infrastructure shared
@@ -280,7 +281,19 @@ export async function emitTrickleCandidate(): Promise<{ emitted: boolean; reason
       `Peak tonight: ${facts.peakToday} people on DirMegle at once. ` +
       `Random video chat, real karma, one honest price. https://dirmegle.com`;
   } else {
-    return { emitted: false, reason: 'nothing_interesting' };
+    /**
+     * COLD START — the live numbers are not worth announcing yet.
+     *
+     * This used to be the end of the road: `nothing_interesting`, no post, and
+     * therefore total silence for exactly as long as the product was small.
+     * That is the period when marketing is the ONLY thing that matters, so
+     * falling silent then was the single worst behaviour in the growth stack.
+     *
+     * Instead we fall through to the evergreen library, which says things that
+     * are true at zero users and still true at twenty thousand. Cadence is
+     * preserved without inventing a single number.
+     */
+    return emitEvergreenCandidate();
   }
 
   const spine = loadSpine();
@@ -325,6 +338,81 @@ export async function emitTrickleCandidate(): Promise<{ emitted: boolean; reason
     return { emitted: false, reason: res?.reason || 'spine_rejected' };
   } catch (err) {
     console.error('[broadcast] trickle emit failed:', (err as Error).message);
+    return { emitted: false, reason: 'emit_threw' };
+  }
+}
+
+/**
+ * EVERGREEN — the post that works on day zero.
+ *
+ * Draws from the rotating content library instead of live statistics, so the
+ * account keeps a real cadence during the long stretch before the numbers are
+ * worth quoting. The planner guarantees no repeat inside the cooldown; the
+ * trickle budget still applies above it; approve-first still applies over
+ * everything.
+ *
+ * The rotation is only marked as used AFTER the spine accepts the candidate.
+ * That ordering matters: marking first would burn an angle on a failed emit,
+ * and a library that silently loses entries to network errors degrades into
+ * repetition — the exact failure this system exists to prevent.
+ */
+export async function emitEvergreenCandidate(
+  platform: 'twitter' | 'reddit' | 'all' = 'all'
+): Promise<{ emitted: boolean; reason?: string; uid?: string }> {
+  const budget = trickleAllows();
+  if (!budget.ok) return { emitted: false, reason: budget.reason };
+
+  const planned = planNextPost({ platform });
+  if (!planned) {
+    // Every angle is resting. Silence is the correct move, not a repeat.
+    return { emitted: false, reason: 'all_angles_resting' };
+  }
+
+  const spine = loadSpine();
+  if (!spine) {
+    console.log(`[broadcast] SPINE MISSING — evergreen not spooled: ${planned.title}`);
+    return { emitted: false, reason: 'spine_unavailable' };
+  }
+
+  try {
+    const res = await spine.broadcast({
+      project: 'dirmegle',
+      kind: planned.kind === 'value' ? 'community' : 'update',
+      title: planned.title,
+      body: planned.body,
+      platforms: planned.platforms,
+      mode: 'approve-first',
+      source: `dirmegle-trickle:${planned.angleKey}`,
+    });
+
+    if (res?.ok) {
+      markUsed(planned.angleKey);
+      // Counts against the shared trickle budget so the cadence limit covers
+      // ALL outbound posts, not just the statistical ones. A budget that only
+      // sees half the traffic is not a budget.
+      try {
+        getDatabase()
+          .prepare(
+            `INSERT INTO growth_milestones (id, metric, threshold, value_at_cross, broadcast_uid)
+             VALUES (?, 'evergreen', ?, 0, ?)
+             ON CONFLICT(metric, threshold) DO UPDATE SET
+               broadcast_uid = excluded.broadcast_uid,
+               created_at = datetime('now')`
+          )
+          .run(
+            res.uid ?? `evergreen-${Date.now()}`,
+            Math.floor(Date.now() / 3_600_000), // hour-number: distinct per slot
+            res.uid ?? null
+          );
+      } catch {
+        /* non-fatal — the post is what matters */
+      }
+      console.log(`[broadcast] evergreen queued: ${planned.angleKey} — ${planned.rationale}`);
+      return { emitted: true, uid: res.uid };
+    }
+    return { emitted: false, reason: res?.reason || 'spine_rejected' };
+  } catch (err) {
+    console.error('[broadcast] evergreen emit failed:', (err as Error).message);
     return { emitted: false, reason: 'emit_threw' };
   }
 }

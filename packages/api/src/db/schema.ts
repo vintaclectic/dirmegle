@@ -430,6 +430,70 @@ export const SCHEMA = {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )
   `,
+
+  /**
+   * Funnel visitors — the conversion high-water mark, one row per visitor.
+   *
+   * WHY THIS TABLE EXISTS: `acquisition` only gets a row at registration, so
+   * everyone who bounced before signing up — the overwhelming majority of all
+   * traffic — was completely invisible. Without this table you cannot tell a
+   * bad channel from a bad landing page, and those have opposite fixes.
+   *
+   * WHY ONE ROW PER VISITOR AND NOT AN EVENT LOG: we only ever ask "what is the
+   * deepest step this visitor reached?", so we store exactly that and advance it
+   * monotonically. The table is bounded by visitors instead of pageviews, and
+   * every funnel question collapses to one indexed GROUP BY over `depth`.
+   *
+   * `depth` is denormalized from `step` on purpose: it makes the monotonic
+   * upsert guard (`WHERE excluded.depth > funnel_visitors.depth`) a plain
+   * integer comparison the index can serve, instead of an application-side
+   * ordering lookup that would reintroduce a read-modify-write race.
+   *
+   * PRIVACY: no content, no peer identity, no fingerprint — a random
+   * client-side token and a step number. Rows self-destruct after
+   * FUNNEL_RETENTION_DAYS.
+   */
+  funnel_visitors: `
+    CREATE TABLE IF NOT EXISTS funnel_visitors (
+      visitor_id TEXT PRIMARY KEY,
+      step TEXT NOT NULL,
+      depth INTEGER NOT NULL DEFAULT 0,
+      channel TEXT,
+      campaign TEXT,
+      landing_path TEXT,
+      /** Set once the visitor registers, linking anonymous journey to account. */
+      user_id TEXT,
+      first_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `,
+
+  /**
+   * Content plan — the trickle calendar's durable memory.
+   *
+   * The broadcast bridge could only speak in live statistics, which created a
+   * cold-start deadlock: it needed the product to already be busy before it
+   * would say anything, so at launch — precisely when marketing matters most —
+   * it would stay silent forever.
+   *
+   * This table holds evergreen post angles that are true regardless of traffic,
+   * plus the last time each was used, so the planner can rotate rather than
+   * repeat. `last_used_at` is the whole point: an audience forgives a quiet
+   * account and punishes a repetitive one.
+   */
+  content_plan: `
+    CREATE TABLE IF NOT EXISTS content_plan (
+      id TEXT PRIMARY KEY,
+      /** Stable key from the shared content library, so code owns the copy. */
+      angle_key TEXT NOT NULL UNIQUE,
+      platform TEXT NOT NULL DEFAULT 'all',
+      /** Higher runs first when several are eligible. */
+      weight INTEGER NOT NULL DEFAULT 1,
+      last_used_at TEXT,
+      use_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `,
 } as const;
 
 /**
@@ -525,6 +589,16 @@ export const INDEXES = [
 
   // Milestones — "have we announced this yet?" must be a unique lookup
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_growth_milestones_unique ON growth_milestones(metric, threshold)',
+
+  // Funnel — every report is "GROUP BY depth over a date window", optionally
+  // sliced by channel. These two indexes serve both shapes without a scan.
+  'CREATE INDEX IF NOT EXISTS idx_funnel_seen_depth ON funnel_visitors(first_seen_at, depth)',
+  'CREATE INDEX IF NOT EXISTS idx_funnel_channel ON funnel_visitors(channel, first_seen_at)',
+  // Linking an account back to its anonymous journey.
+  'CREATE INDEX IF NOT EXISTS idx_funnel_user ON funnel_visitors(user_id) WHERE user_id IS NOT NULL',
+
+  // Content plan — the planner picks the least-recently-used eligible angle.
+  'CREATE INDEX IF NOT EXISTS idx_content_plan_used ON content_plan(last_used_at)',
 ] as const;
 
 /**

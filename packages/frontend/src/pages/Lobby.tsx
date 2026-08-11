@@ -23,6 +23,7 @@ import { useMatchStore } from '@/stores/matchStore'
 import { useUserStore } from '@/stores/userStore'
 import { useAuthStore } from '@/stores/authStore'
 import { useMatchmaking } from '@/hooks/useMatchmaking'
+import { trackStep } from '@/hooks/useFunnel'
 import { cn } from '@/lib/utils'
 import { unlockAudio } from '@/lib/sounds'
 import { setPreAcquiredStream } from '@/hooks/useWebRTC'
@@ -93,6 +94,10 @@ export function Lobby() {
   // Actually join the matchmaking queue
   const doJoinQueue = () => {
     console.log('[Lobby] Calling joinQueue with mode:', mode)
+    // FUNNEL: last client-reportable step. Everything past this (`matched`,
+    // `activated`) is certified server-side from an observed match, because a
+    // step the client can assert is a step an attacker can forge.
+    trackStep('queued')
     joinQueue({
       mode,
       interests: selectedInterests,
@@ -118,6 +123,11 @@ export function Lobby() {
 
     // Show camera/mic permission prompt before matching
     console.log('[Lobby] Opening media permission prompt')
+    // FUNNEL: the camera gate is the single biggest leak in any video product,
+    // and it is invisible to the server — only the browser knows the prompt was
+    // shown. Recording it here is what makes the permission→granted drop
+    // measurable at all.
+    trackStep('permission')
     setShowMediaPrompt(true)
   }
 
@@ -125,6 +135,7 @@ export function Lobby() {
   // The stream is stored globally so useWebRTC in Match.tsx can reuse it
   // without re-calling getUserMedia (camera stays on seamlessly).
   const handleMediaPermissionGranted = (stream: MediaStream) => {
+    trackStep('media_ready')
     setPreAcquiredStream(stream)
     setShowMediaPrompt(false)
     doJoinQueue()
@@ -132,6 +143,9 @@ export function Lobby() {
 
   // Called when user wants to continue without camera/mic
   const handleContinueWithoutMedia = () => {
+    // Deliberately NOT 'media_ready' — they declined the camera. Counting this
+    // as a grant would hide the exact leak we are trying to see, and a metric
+    // that flatters us is worse than none.
     setShowMediaPrompt(false)
     doJoinQueue()
   }

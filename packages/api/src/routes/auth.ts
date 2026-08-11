@@ -11,6 +11,7 @@ import { verifyJWT, type JWTPayload } from '../middleware/auth.js';
 import type { DbUser } from '../db/schema.js';
 import type { UserTier, UserStats, UserCosmetics } from '@dirmegle/shared';
 import { recordAcquisition } from '../services/growth.js';
+import { certifySignup } from '../services/funnel.js';
 import { consumeLanding } from './growth.js';
 
 // Validation schemas
@@ -191,6 +192,16 @@ export async function authRoutes(fastify: FastifyInstance): Promise<void> {
           landingPath: landing?.landingPath ?? null,
           countryCode: body.countryCode.toUpperCase(),
         });
+
+        /*
+         * Close the funnel: link this account to the anonymous journey that
+         * preceded it and record the final step. This is what turns "somebody
+         * signed up" into "the person who arrived from Reddit, granted camera,
+         * and had a real conversation signed up" — the whole point of the
+         * instrumentation. Inside the same try/catch, so it likewise can never
+         * cost a signup.
+         */
+        certifySignup(body.visitorId, userId);
       } catch (attributionError) {
         request.log.warn({ attributionError }, 'acquisition attribution failed');
       }

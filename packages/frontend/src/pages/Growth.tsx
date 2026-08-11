@@ -38,6 +38,7 @@ import { Input } from '@/components/ui/Input'
 import { apiUrl } from '@/lib/apiBase'
 import { cn } from '@/lib/utils'
 import { SEO } from '@/components/SEO'
+import { FunnelPanel, TricklePanel } from '@/components/growth'
 
 const TOKEN_KEY = 'dirmegle:ownerToken'
 
@@ -337,6 +338,19 @@ export function Growth() {
               </div>
             )}
           </section>
+
+          {/*
+            TIER 3 — the conversion funnel and the marketing engine.
+
+            These sit below channels deliberately. Tier 1 asks "is the room
+            filling?", tier 2 asks "does the loop pay for itself?", and only
+            when one of those looks wrong do you come down here to find out
+            WHERE it is broken and what the machine is currently saying about
+            it. Each is an independent normal-flow section with its own padding,
+            so nothing here can collide with the sections above at any width.
+          */}
+          <FunnelPanel token={token} />
+          <TricklePanel token={token} />
         </div>
       )}
     </div>

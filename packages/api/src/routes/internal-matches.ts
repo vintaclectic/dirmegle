@@ -40,6 +40,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { getDatabase } from '../db/index.js';
 import { qualifyUser } from '../services/growth.js';
+import { certifyMatched, certifyActivation } from '../services/funnel.js';
 
 /**
  * Service-to-service gate. Fails closed when INTERNAL_API_TOKEN is unset.
@@ -136,6 +137,22 @@ export async function internalMatchRoutes(fastify: FastifyInstance): Promise<voi
          */
         for (const userId of participants) {
           qualifyUser(userId);
+        }
+
+        /*
+         * FUNNEL CERTIFICATION — the bottom two steps, which no client is
+         * allowed to assert. `matched` is unconditional; `activated` requires
+         * the conversation to have lasted ACTIVATION_SECONDS, computed from the
+         * SAME clamped timestamps used above so a bogus duration cannot buy an
+         * activation. Random video chat has a large instant-skip rate by
+         * nature, and counting those as successes would make a broken matcher
+         * look healthy — which is precisely the failure this step exists to
+         * detect.
+         */
+        certifyMatched(participants);
+        if (startedAt) {
+          const seconds = (Date.parse(endedAt) - Date.parse(startedAt)) / 1000;
+          certifyActivation(participants, seconds);
         }
 
         return reply.send({ ok: true, matchId });

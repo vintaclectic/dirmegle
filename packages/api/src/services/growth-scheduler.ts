@@ -27,7 +27,8 @@
  */
 
 import { sampleConcurrency, pruneSamples } from './growth.js';
-import { emitTrickleCandidate } from './broadcast.js';
+import { emitTrickleCandidate, emitEvergreenCandidate } from './broadcast.js';
+import { pruneFunnel } from './funnel.js';
 import { CONCURRENCY_SAMPLE_INTERVAL_MS } from '@dirmegle/shared';
 
 let sampleTimer: ReturnType<typeof setInterval> | null = null;
@@ -74,6 +75,13 @@ export function startGrowthScheduler(): void {
     } catch (err) {
       console.error('[growth] prune failed:', (err as Error).message);
     }
+    try {
+      // Anonymous funnel rows past their retention window. Data minimisation
+      // as a scheduled habit — a row we no longer use is pure liability.
+      pruneFunnel();
+    } catch (err) {
+      console.error('[growth] funnel prune failed:', (err as Error).message);
+    }
   }, PRUNE_INTERVAL_MS);
 
   /**
@@ -83,12 +91,33 @@ export function startGrowthScheduler(): void {
    * approval queue with garbage Vinta then has to sort through.
    */
   if (process.env.GROWTH_TRICKLE === '1') {
+    /**
+     * PLATFORM ROTATION — why the trickle alternates instead of firing one lane.
+     *
+     * `emitTrickleCandidate` posts live facts and falls back to evergreen, which
+     * is the right behaviour for the broad lane (X and friends). Reddit is a
+     * different country: the Generosity Doctrine requires 9 genuine
+     * contributions before a single promotional post is earned, so its lane has
+     * to run on its OWN cadence or those 9 contributions never get made and the
+     * gate never opens. Alternating gives Reddit a steady drip of real value
+     * while the broad lane carries the announcements.
+     *
+     * The counter is process-local and that is fine: it only decides which lane
+     * is *considered* next, and the trickle budget plus the rotation cooldown —
+     * both durable in SQLite — are what actually prevent over-posting. A
+     * restart re-rolling the lane order costs nothing.
+     */
+    let tick = 0;
     trickleTimer = setInterval(() => {
-      void emitTrickleCandidate().catch((err) =>
+      const useReddit = tick++ % 3 === 2; // roughly one Reddit slot in three
+      const run = useReddit
+        ? emitEvergreenCandidate('reddit')
+        : emitTrickleCandidate();
+      void run.catch((err) =>
         console.error('[growth] trickle failed:', (err as Error).message)
       );
     }, TRICKLE_CHECK_INTERVAL_MS);
-    console.log('[growth] trickle campaign ARMED (approve-first)');
+    console.log('[growth] trickle campaign ARMED (approve-first, broad + reddit lanes)');
   }
 
   // unref() so these timers can never hold the process open during a shutdown.

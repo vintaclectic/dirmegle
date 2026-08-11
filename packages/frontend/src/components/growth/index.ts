@@ -1,3 +1,5 @@
 export * from './LivePulse'
 export * from './InvitePanel'
 export * from './ReferralWelcome'
+export * from './FunnelPanel'
+export * from './TricklePanel'
