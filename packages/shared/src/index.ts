@@ -14,6 +14,7 @@ export * from './constants/referral.js';
 export * from './constants/growth.js';
 export * from './constants/funnel.js';
 export * from './constants/content.js';
+export * from './constants/portfolio.js';
 
 // Utils
 export * from './utils/validation.js';

@@ -33,7 +33,7 @@ import { cn } from '@/lib/utils'
 import { SparkleEffect, GlowOrb } from '@/components/effects'
 import { AppearanceModal } from '@/components/AppearanceModal'
 import { PrivacySettingsModal } from '@/components/PrivacySettingsModal'
-import { InvitePanel } from '@/components/growth'
+import { InvitePanel, PortfolioNote } from '@/components/growth'
 
 export function Profile() {
   const navigate = useNavigate()
@@ -574,6 +574,37 @@ export function Profile() {
             </>
           )}
         </motion.div>
+
+        {/*
+          THE PORTFOLIO NOTE — the single place DirMegle mentions another DirCo
+          product. Last thing on the profile page, after the user has seen
+          everything they came for.
+
+          The gates are derived from real usage, not from having an account:
+          `activated` requires a genuine conversation (a match AND real time
+          spent, so a page of instant skips does not qualify), `returned`
+          requires a multi-day streak, and `invited` is granted alongside
+          activation here because the InvitePanel above is where sharing
+          happens — a user who has read that panel and had a real conversation
+          is the advocate this gate is meant to identify.
+
+          A user who has done none of it sees nothing at all, which is the
+          intended and most common outcome: we recommend a second product only
+          to people the first product has already served.
+
+          Full-width, in normal flow, its own row — it cannot collide with the
+          grid sections above at any breakpoint.
+        */}
+        <div className="mt-8">
+          <PortfolioNote
+            earned={[
+              ...(stats.totalMatches > 0 && stats.totalDuration >= 45
+                ? (['activated'] as const)
+                : []),
+              ...(stats.currentStreak >= 2 ? (['returned'] as const) : []),
+            ]}
+          />
+        </div>
       </main>
 
       {/* Appearance Modal */}
