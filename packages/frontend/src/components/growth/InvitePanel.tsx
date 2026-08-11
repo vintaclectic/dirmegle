@@ -19,11 +19,12 @@
  * up. An invite grants *days of the whole product* to both sides. Nothing is
  * held back and nothing is a teaser rung — see packages/shared/constants/referral.ts.
  *
- * NO-COLLISION: single-column normal flow at every width. The only overlay is
- * the copy-confirmation toast, which is positioned inside this card's own
- * relative bounds (never `fixed`), so it cannot land on a nav bar, another
- * toast, or content outside the card. Its reserved lane sits below the button
- * row and the card grows to fit it rather than the toast covering the code.
+ * NO-COLLISION: single-column normal flow at every width, with ZERO overlays.
+ * There is no absolute or fixed positioning in this component at all — the copy
+ * confirmation lives in a reserved fixed-height row rather than floating over
+ * the controls (an earlier version pinned it to the card's bottom edge, where it
+ * sat on top of the "Get a new code" button). Every element owns its own space,
+ * long links break rather than overflow, and the card grows to fit its content.
  */
 
 import { useEffect, useState } from 'react'
@@ -307,22 +308,34 @@ export function InvitePanel({ className }: { className?: string }) {
         Get a new code
       </button>
 
-      {/* Confirmation toast — absolute WITHIN this card, in its own lane at the
-          bottom, so it never covers the link or escapes the card's bounds. */}
-      <AnimatePresence>
-        {copied && (
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
-            className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center pb-2"
-          >
-            <span className="rounded-full bg-emerald-500/90 px-3 py-1 text-xs font-medium text-white shadow-lg">
+      {/*
+        Copy confirmation — a RESERVED LANE in normal flow, not an overlay.
+
+        This began as an absolutely-positioned toast pinned to the card's bottom
+        edge, which put it directly on top of the "Get a new code" button above.
+        Two interactive/readable things in the same pixels is the cardinal sin,
+        so the toast was removed entirely in favour of a fixed-height row that
+        always occupies its own space.
+
+        The 20px height is reserved whether or not the message is showing, so the
+        card never changes height when it appears — no layout shift, and nothing
+        below it ever moves. It cannot collide with anything because it is a
+        sibling in the flex/block flow like every other row in this card.
+      */}
+      <div className="mt-2 flex h-5 items-center" aria-live="polite">
+        <AnimatePresence>
+          {copied && (
+            <motion.span
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="text-xs font-medium text-emerald-400"
+            >
               Link copied
-            </span>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            </motion.span>
+          )}
+        </AnimatePresence>
+      </div>
 
       {error && (
         <p role="alert" className="mt-3 text-xs text-rose-400">
