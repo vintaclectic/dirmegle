@@ -130,26 +130,73 @@ export const ACQUISITION_CHANNELS = [
 export type AcquisitionChannel = (typeof ACQUISITION_CHANNELS)[number];
 
 /**
- * Map a raw referrer/utm value onto the closed channel set. One function so
- * the normalization can never drift between the landing tracker and the
- * dashboard that reports on it.
+ * Hostname → channel. Matched on DOMAIN LABELS, never on raw substrings.
+ *
+ * WHY THIS IS A TABLE AND NOT A CHAIN OF `includes()`
+ * --------------------------------------------------
+ * The obvious implementation — `if (s.includes('t.co')) return 'twitter'` —
+ * is silently, catastrophically wrong: the string "reddit.com" CONTAINS "t.co"
+ * ("reddi[t.co]m"). Every Reddit referral would be filed as Twitter, and the
+ * channel report that acquisition effort is judged on would point at the wrong
+ * platform. The same trap catches "hot.com", "payment.co", and any host whose
+ * text happens to span a short domain.
+ *
+ * So matching is done on parsed hostname labels with an exact-or-suffix rule:
+ * a referrer matches `t.co` only if its hostname IS `t.co` or ENDS WITH `.t.co`.
+ * That is the only comparison that cannot produce a false positive.
+ */
+const HOST_CHANNELS: { hosts: readonly string[]; channel: AcquisitionChannel }[] = [
+  { hosts: ['t.co', 'twitter.com', 'x.com'], channel: 'twitter' },
+  { hosts: ['reddit.com', 'redd.it'], channel: 'reddit' },
+  { hosts: ['instagram.com', 'ig.me'], channel: 'instagram' },
+  { hosts: ['tiktok.com'], channel: 'tiktok' },
+  { hosts: ['youtube.com', 'youtu.be'], channel: 'youtube' },
+  { hosts: ['discord.com', 'discord.gg'], channel: 'discord' },
+  { hosts: ['producthunt.com'], channel: 'producthunt' },
+  { hosts: ['news.ycombinator.com'], channel: 'hackernews' },
+  { hosts: ['google.com', 'bing.com', 'duckduckgo.com', 'search.yahoo.com'], channel: 'search' },
+];
+
+/** True when `host` is exactly `domain` or a subdomain of it. */
+function hostMatches(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
+/**
+ * Map a raw referrer/utm value onto the closed channel set. One function so the
+ * normalization can never drift between the landing tracker and the dashboard
+ * that reports on it.
+ *
+ * Accepts either a bare channel name (from `utm_source`) or a full URL (from
+ * `document.referrer`), because both arrive in practice and the caller should
+ * not have to know which it holds.
  */
 export function normalizeChannel(raw: string | null | undefined): AcquisitionChannel {
   if (!raw) return 'direct';
-  const s = raw.toLowerCase();
+  const s = raw.trim().toLowerCase();
+  if (!s) return 'direct';
 
-  // Order matters: check the most specific hosts first.
-  if (s.includes('t.co') || s.includes('twitter') || s.includes('x.com')) return 'twitter';
-  if (s.includes('reddit')) return 'reddit';
-  if (s.includes('instagram')) return 'instagram';
-  if (s.includes('tiktok')) return 'tiktok';
-  if (s.includes('youtu')) return 'youtube';
-  if (s.includes('discord')) return 'discord';
-  if (s.includes('producthunt')) return 'producthunt';
-  if (s.includes('news.ycombinator') || s.includes('hackernews')) return 'hackernews';
-  if (s.includes('google') || s.includes('bing') || s.includes('duckduckgo')) return 'search';
-  if (s === 'referral' || s.includes('ref=')) return 'referral';
-  if ((ACQUISITION_CHANNELS as readonly string[]).includes(s)) return s as AcquisitionChannel;
+  // A bare, already-valid channel name (the utm_source case) wins outright.
+  if ((ACQUISITION_CHANNELS as readonly string[]).includes(s)) {
+    return s as AcquisitionChannel;
+  }
+
+  // Anything else is treated as a URL. Extract the hostname properly; a
+  // referrer that isn't a parseable URL tells us nothing and becomes 'other'.
+  let host: string;
+  try {
+    host = new URL(s.includes('://') ? s : `https://${s}`).hostname.replace(/^www\./, '');
+  } catch {
+    return 'other';
+  }
+  if (!host) return 'other';
+
+  for (const { hosts, channel } of HOST_CHANNELS) {
+    for (const domain of hosts) {
+      if (hostMatches(host, domain)) return channel;
+    }
+  }
+
   return 'other';
 }
 
