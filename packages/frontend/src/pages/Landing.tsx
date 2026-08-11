@@ -5,7 +5,6 @@ import {
   Users,
   Shield,
   Zap,
-  Star,
   ArrowRight,
   Video,
   MessageCircle,
@@ -17,6 +16,7 @@ import {
 import { Button } from '@/components/ui/Button'
 import { Logo, LogoIcon } from '@/components/ui/Logo'
 import { ContactModal } from '@/components/ContactModal'
+import { LivePulse, ReferralWelcome } from '@/components/growth'
 import { SEO, getOrganizationSchema, getWebSiteSchema, getWebApplicationSchema, getFAQSchema, getHowToSchema } from '@/components/SEO'
 
 // Lazy load heavy effects - defer until after initial paint
@@ -64,7 +64,7 @@ export function Landing() {
     <div className="min-h-screen bg-dark-950 overflow-hidden">
       <SEO
         title="Free Random Video Chat | Best Omegle Alternative 2025"
-        description="Dirmegle is the #1 free random video chat platform and best Omegle alternative. Meet strangers, make friends, play games, and connect with people worldwide. Smart matching, 50K+ active users, built-in games, and a karma system."
+        description="Dirmegle is a free random video chat platform and modern Omegle alternative. Meet strangers, make friends, play games, and connect with people worldwide. Smart interest matching, built-in games, a karma reputation system, and one honest price."
         canonicalUrl="/"
         keywords="random video chat, omegle alternative, video chat with strangers, free video chat, meet new people online, random chat, stranger chat, chat roulette alternative, omegle replacement, talk to strangers, online video chat, dirmegle, best omegle alternative 2025, omegle shut down alternative, random stranger video chat, webcam chat, free random chat"
         jsonLd={[
@@ -136,6 +136,18 @@ export function Landing() {
         </motion.div>
       </nav>
 
+      {/*
+        Referral welcome — "Maya invited you, 14 days free".
+
+        Placed BETWEEN the nav and the hero, in normal flow, so it pushes the
+        hero down instead of overlaying anything. It renders nothing at all for
+        the ~99% of visitors who arrive without a valid invite code, so it costs
+        the default layout exactly zero pixels.
+      */}
+      <div className="relative z-10 px-6 lg:px-12">
+        <ReferralWelcome />
+      </div>
+
       {/* Hero section */}
       <section className="relative z-10 px-6 pt-20 pb-32 lg:px-12 lg:pt-32">
         <div className="max-w-7xl mx-auto">
@@ -195,29 +207,25 @@ export function Landing() {
                 </Button>
               </div>
 
-              {/* Stats with gold accents */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.4 }}
-                className="flex gap-8 mt-12 pt-8 border-t border-gold-500/20"
-              >
-                {[
-                  { value: '50K+', label: 'Active Users' },
-                  { value: '2M+', label: 'Matches Made' },
-                  { value: '4.9', label: 'App Rating', icon: Star },
-                ].map((stat, i) => (
-                  <div key={i}>
-                    <div className="flex items-center gap-1">
-                      <span className="text-2xl font-bold bg-gradient-to-r from-gold-300 to-gold-500 bg-clip-text text-transparent">
-                        {stat.value}
-                      </span>
-                      {stat.icon && <stat.icon className="w-5 h-5 text-gold-400 animate-twinkle" />}
-                    </div>
-                    <span className="text-sm text-dark-400">{stat.label}</span>
-                  </div>
-                ))}
-              </motion.div>
+              {/*
+                LIVE social proof — real numbers, straight from the API.
+
+                This replaced a hardcoded "50K+ Active Users / 2M+ Matches /
+                4.9 Rating" block. Those were invented, and inventing them was
+                the single most expensive shortcut on this page: a visitor who
+                later discovers the headline numbers were fiction has no reason
+                to believe the karma system, the one-honest-price claim, or the
+                open-source promise either. The real live count is a smaller
+                number that does more work, because it is checkable and it moves
+                while you watch it.
+
+                LivePulse renders NOTHING when the numbers aren't yet impressive
+                (see its honesty floors), so a quiet moment shows a clean layout
+                rather than a discouraging one.
+              */}
+              <div className="mt-12 border-t border-gold-500/20 pt-8">
+                <LivePulse variant="hero" className="justify-start" />
+              </div>
             </motion.div>
 
             {/* Right content - Hero visual with glassmorphism */}
@@ -406,9 +414,17 @@ export function Landing() {
                   Now
                 </span>
               </h2>
-              <p className="text-xl text-dark-300 mb-8">
-                Join 50K+ active users making real connections through random video chat every day
+              {/* Was "Join 50K+ active users" — an invented number. The honest
+                  version of this line is a promise about the product, and the
+                  live counter below it does the social-proof work with a real
+                  figure. */}
+              <p className="text-xl text-dark-300 mb-6">
+                Real people, real conversations. Host bots keep the room warm, so you
+                never wait alone.
               </p>
+              <div className="mb-8">
+                <LivePulse variant="inline" />
+              </div>
               <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
                 <Button
                   size="xl"

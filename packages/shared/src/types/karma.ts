@@ -29,7 +29,10 @@ export type KarmaReason =
   // Retention layer — earned by showing up and by connecting, never bought.
   | 'streak_day'
   | 'mutual_connection'
-  | 'reconnect_accepted';
+  | 'reconnect_accepted'
+  // Referral layer — earned by bringing real people in, never bought.
+  | 'referral_welcome'
+  | 'referral_milestone';
 
 export interface TierDefinition {
   tier: UserTier;

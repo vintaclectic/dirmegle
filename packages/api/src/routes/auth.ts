@@ -10,6 +10,8 @@ import { getDatabase, generateId, parseJsonField, stringifyJsonField } from '../
 import { verifyJWT, type JWTPayload } from '../middleware/auth.js';
 import type { DbUser } from '../db/schema.js';
 import type { UserTier, UserStats, UserCosmetics } from '@dirmegle/shared';
+import { recordAcquisition } from '../services/growth.js';
+import { consumeLanding } from './growth.js';
 
 // Validation schemas
 const registerSchema = z.object({
@@ -28,6 +30,12 @@ const registerSchema = z.object({
   sex: z.enum(['male', 'female'], { errorMap: () => ({ message: 'Please select your sex' }) }),
   country: z.string().min(2, 'Country is required').max(100),
   countryCode: z.string().length(2, 'Invalid country code').toUpperCase(),
+  /**
+   * Anonymous visitor id from the landing page, so first-touch acquisition
+   * channel survives the gap between "arrived from Reddit" and "signed up".
+   * Optional — a signup must never fail because analytics is unavailable.
+   */
+  visitorId: z.string().min(8).max(64).optional(),
 });
 
 const loginSchema = z.object({
@@ -164,6 +172,28 @@ export async function authRoutes(fastify: FastifyInstance): Promise<void> {
         VALUES (?, ?, ?, ?)
       `);
       insertSession.run(sessionId, userId, sessionToken, expiresAt);
+
+      /**
+       * First-touch acquisition attribution.
+       *
+       * Deliberately AFTER the account and session are committed and wrapped so
+       * it can never affect the response: if the growth tables are missing or
+       * the memo expired, the user still gets their account and we simply
+       * record 'direct'. A metrics write must never be able to cost a signup.
+       */
+      try {
+        const landing = consumeLanding(body.visitorId);
+        recordAcquisition({
+          userId,
+          channel: landing?.channel ?? null,
+          campaign: landing?.campaign ?? null,
+          referrer: landing?.referrer ?? (request.headers.referer as string | undefined) ?? null,
+          landingPath: landing?.landingPath ?? null,
+          countryCode: body.countryCode.toUpperCase(),
+        });
+      } catch (attributionError) {
+        request.log.warn({ attributionError }, 'acquisition attribution failed');
+      }
 
       return reply.status(201).send({
         success: true,

@@ -7,6 +7,7 @@ import { NotificationToastContainer } from '@/components/notifications'
 import { AuthModal, GlobalAuthBanner, useAuthModal } from '@/components/auth'
 import { useThemeStore } from '@/stores/themeStore'
 import { SEO } from '@/components/SEO'
+import { useLandingTracker } from '@/hooks/useGrowth'
 
 // Lazy load all pages except Landing for faster initial load
 const Auth = lazy(() => import('@/pages/Auth').then(m => ({ default: m.Auth })))
@@ -20,6 +21,12 @@ const Terms = lazy(() => import('@/pages/Terms').then(m => ({ default: m.Terms }
 const Privacy = lazy(() => import('@/pages/Privacy').then(m => ({ default: m.Privacy })))
 const Guidelines = lazy(() => import('@/pages/Guidelines').then(m => ({ default: m.Guidelines })))
 const Pricing = lazy(() => import('@/pages/Pricing').then(m => ({ default: m.Pricing })))
+/**
+ * The owner growth dashboard. Lazy like everything else, which matters more
+ * here than elsewhere: it is opened by exactly one person and must contribute
+ * nothing to the bundle every other visitor downloads.
+ */
+const Growth = lazy(() => import('@/pages/Growth').then(m => ({ default: m.Growth })))
 
 // Simple loading fallback
 function PageLoader() {
@@ -71,6 +78,13 @@ function App() {
   const location = useLocation()
   const [isAgeVerified, setIsAgeVerified] = useState<boolean | null>(null)
   const { applyColors } = useThemeStore()
+
+  /**
+   * Acquisition tracking. Mounted at the root so it fires exactly once per
+   * session regardless of which page the visitor landed on — a referral link
+   * that lands on /pricing must still be attributed.
+   */
+  useLandingTracker()
 
   // Check age verification on mount
   useEffect(() => {
@@ -215,6 +229,18 @@ function App() {
               element={
                 <AnimatedPage>
                   <Pricing />
+                </AnimatedPage>
+              }
+            />
+            {/* Owner-only growth dashboard. Gated by the owner token at the API
+                layer — the route itself is public because a hidden URL is not a
+                security boundary and pretending otherwise invites the mistake
+                of relying on it. */}
+            <Route
+              path="/growth"
+              element={
+                <AnimatedPage>
+                  <Growth />
                 </AnimatedPage>
               }
             />

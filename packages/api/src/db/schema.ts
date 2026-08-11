@@ -235,6 +235,201 @@ export const SCHEMA = {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     )
   `,
+
+  /**
+   * Referral codes - one per user, the shareable identity of an invite.
+   *
+   * Kept in its own table rather than a users column so a code can be rotated
+   * (abuse, doxxing, a user simply wanting a new one) without ever touching
+   * the user row, and so historical referral_events keep pointing at a stable
+   * owner even after a rotation.
+   */
+  referral_codes: `
+    CREATE TABLE IF NOT EXISTS referral_codes (
+      code TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `,
+
+  /**
+   * Referral events - one row per (inviter, invitee) pair, forever.
+   *
+   * `invitee_id` is UNIQUE: an account can be referred exactly once, ever.
+   * That single constraint is what makes the whole system safe against the
+   * most common attack (re-claiming the same invitee across many codes) and
+   * it is enforced by the database rather than by application logic, so a
+   * race between two concurrent claims cannot produce a double payout.
+   *
+   * Rows start `pending` and only become `qualified` once the invitee has
+   * behaved like a real user (see REFERRAL_QUALIFICATION). Payout is recorded
+   * on the row itself so a re-run of the qualifier can never pay twice.
+   */
+  referral_events: `
+    CREATE TABLE IF NOT EXISTS referral_events (
+      id TEXT PRIMARY KEY,
+      code TEXT NOT NULL,
+      inviter_id TEXT NOT NULL,
+      invitee_id TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL DEFAULT 'pending',
+      rejection_reason TEXT,
+      fingerprint TEXT,
+      inviter_days_awarded INTEGER NOT NULL DEFAULT 0,
+      invitee_days_awarded INTEGER NOT NULL DEFAULT 0,
+      qualified_at TEXT,
+      paid_at TEXT,
+      expires_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (inviter_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (invitee_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `,
+
+  /**
+   * Referral day-grants - the audit ledger for granted plan time.
+   *
+   * Every day of free access ever granted is a row here. The subscriptions
+   * table holds the *current* period end, but this ledger is why it has that
+   * value. Without it, a support question ("why does this account have the
+   * paid plan?") would be unanswerable, and a bug in the granting path would
+   * be undetectable after the fact.
+   */
+  referral_grants: `
+    CREATE TABLE IF NOT EXISTS referral_grants (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      referral_event_id TEXT,
+      days INTEGER NOT NULL,
+      role TEXT NOT NULL,
+      granted_from TEXT NOT NULL,
+      granted_until TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `,
+
+  /**
+   * Referral attribution - a click that hasn't become a signup yet.
+   *
+   * Landing with ?ref=CODE writes here, keyed by an anonymous visitor id. On
+   * registration the row is consumed and turned into a referral_event. Rows
+   * are pruned after the attribution window; this table intentionally holds
+   * NO personal data beyond a coarse fingerprint hash used for farm defense.
+   */
+  referral_attributions: `
+    CREATE TABLE IF NOT EXISTS referral_attributions (
+      visitor_id TEXT PRIMARY KEY,
+      code TEXT NOT NULL,
+      fingerprint TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      expires_at TEXT NOT NULL
+    )
+  `,
+
+  /**
+   * Concurrency samples - the ratchet.
+   *
+   * One row per minute holding "how many people were on DirMegle at this
+   * instant". This is THE metric for a realtime two-sided product: cumulative
+   * signups can look healthy while the room is empty, and only a concurrency
+   * curve exposes that. Sampled rather than derived on demand because
+   * `last_active_at` only tells you about NOW — without a stored history there
+   * is no way to answer "when are our dead hours?", which is exactly the
+   * question that decides when to post to social.
+   *
+   * `bucket` is a UTC 'YYYY-MM-DDTHH:MM' minute key and is UNIQUE, so a sampler
+   * that fires twice (restart, overlapping cron) cannot double-count.
+   */
+  concurrency_samples: `
+    CREATE TABLE IF NOT EXISTS concurrency_samples (
+      bucket TEXT PRIMARY KEY,
+      active INTEGER NOT NULL,
+      in_match INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `,
+
+  /**
+   * Growth peaks - the high-water marks that must never regress.
+   *
+   * Stored rather than computed because "highest concurrent ever" must survive
+   * the pruning of raw samples. `kind` is 'all_time' or a 'YYYY-MM-DD' date key
+   * so today's peak and the all-time peak share one mechanism.
+   */
+  growth_peaks: `
+    CREATE TABLE IF NOT EXISTS growth_peaks (
+      kind TEXT PRIMARY KEY,
+      value INTEGER NOT NULL DEFAULT 0,
+      reached_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `,
+
+  /**
+   * Acquisition records - where each user actually came from.
+   *
+   * One row per user, written once at registration and never updated, because
+   * first-touch attribution is the only kind that answers "was that Reddit post
+   * worth it?". Last-touch would credit `direct` for everyone who bookmarked us.
+   *
+   * `channel` is constrained to the closed ACQUISITION_CHANNELS set at the
+   * application layer (see normalizeChannel) so this table can never fill with
+   * unusable free-text sources.
+   */
+  acquisition: `
+    CREATE TABLE IF NOT EXISTS acquisition (
+      user_id TEXT PRIMARY KEY,
+      channel TEXT NOT NULL DEFAULT 'direct',
+      campaign TEXT,
+      referrer TEXT,
+      landing_path TEXT,
+      country_code TEXT,
+      /** 1 once this user did something real (see growth.qualifyUser). */
+      qualified INTEGER NOT NULL DEFAULT 0,
+      qualified_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `,
+
+  /**
+   * Invite intents - the "ask" half of the viral coefficient.
+   *
+   * A referral_event only exists once someone *arrives*. To compute k we also
+   * need the denominator: how many times a user actually tried to invite
+   * somebody. Without this table, k is unknowable — you'd only see conversions
+   * and never the attempts, so a broken share button would look identical to a
+   * user base that simply never shares.
+   */
+  invite_intents: `
+    CREATE TABLE IF NOT EXISTS invite_intents (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      destination TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `,
+
+  /**
+   * Milestone log - which growth milestones have already been announced.
+   *
+   * Exists purely to make broadcasting idempotent. Crossing 1,000 users must
+   * emit exactly ONE tweet candidate, ever — but the detector runs on every
+   * sample, so without a durable record of "already fired" a restart would
+   * re-announce every milestone in the ladder at once.
+   */
+  growth_milestones: `
+    CREATE TABLE IF NOT EXISTS growth_milestones (
+      id TEXT PRIMARY KEY,
+      metric TEXT NOT NULL,
+      threshold INTEGER NOT NULL,
+      value_at_cross INTEGER NOT NULL,
+      broadcast_uid TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `,
 } as const;
 
 /**
@@ -301,6 +496,35 @@ export const INDEXES = [
 
   // Usage counter index — daily prune scans by date
   'CREATE INDEX IF NOT EXISTS idx_usage_date ON usage_counters(date)',
+
+  // Referral codes — a user's own code is fetched on every dashboard load
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_referral_codes_user ON referral_codes(user_id) WHERE active = 1',
+
+  // Referral events — the dashboard lists by inviter; the qualifier scans pending
+  'CREATE INDEX IF NOT EXISTS idx_referral_events_inviter ON referral_events(inviter_id)',
+  'CREATE INDEX IF NOT EXISTS idx_referral_events_status ON referral_events(status)',
+  'CREATE INDEX IF NOT EXISTS idx_referral_events_fingerprint ON referral_events(fingerprint)',
+  'CREATE INDEX IF NOT EXISTS idx_referral_events_qualified_at ON referral_events(qualified_at)',
+
+  // Referral grants — audit lookups are always by user
+  'CREATE INDEX IF NOT EXISTS idx_referral_grants_user ON referral_grants(user_id)',
+
+  // Referral attributions — pruned by expiry
+  'CREATE INDEX IF NOT EXISTS idx_referral_attr_expires ON referral_attributions(expires_at)',
+
+  // Concurrency — the dashboard charts a time range; the pruner scans old rows
+  'CREATE INDEX IF NOT EXISTS idx_concurrency_created ON concurrency_samples(created_at)',
+
+  // Acquisition — the channel report groups by channel; cohorts scan by date
+  'CREATE INDEX IF NOT EXISTS idx_acquisition_channel ON acquisition(channel)',
+  'CREATE INDEX IF NOT EXISTS idx_acquisition_created ON acquisition(created_at)',
+
+  // Invite intents — k is computed per-user over a trailing window
+  'CREATE INDEX IF NOT EXISTS idx_invite_intents_user ON invite_intents(user_id)',
+  'CREATE INDEX IF NOT EXISTS idx_invite_intents_created ON invite_intents(created_at)',
+
+  // Milestones — "have we announced this yet?" must be a unique lookup
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_growth_milestones_unique ON growth_milestones(metric, threshold)',
 ] as const;
 
 /**
@@ -435,4 +659,90 @@ export interface DbUsageCounter {
   date: string;
   kind: string;
   count: number;
+}
+
+export interface DbReferralCode {
+  code: string;
+  user_id: string;
+  active: number;
+  created_at: string;
+}
+
+export interface DbReferralEvent {
+  id: string;
+  code: string;
+  inviter_id: string;
+  invitee_id: string;
+  status: 'pending' | 'qualified' | 'rejected' | 'expired';
+  rejection_reason: string | null;
+  fingerprint: string | null;
+  inviter_days_awarded: number;
+  invitee_days_awarded: number;
+  qualified_at: string | null;
+  paid_at: string | null;
+  expires_at: string | null;
+  created_at: string;
+}
+
+export interface DbReferralGrant {
+  id: string;
+  user_id: string;
+  referral_event_id: string | null;
+  days: number;
+  /** 'inviter' | 'invitee' — which side of the referral earned this. */
+  role: string;
+  granted_from: string;
+  granted_until: string;
+  created_at: string;
+}
+
+export interface DbReferralAttribution {
+  visitor_id: string;
+  code: string;
+  fingerprint: string | null;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface DbConcurrencySample {
+  /** UTC minute key 'YYYY-MM-DDTHH:MM'. */
+  bucket: string;
+  active: number;
+  in_match: number;
+  created_at: string;
+}
+
+export interface DbGrowthPeak {
+  /** 'all_time' or a 'YYYY-MM-DD' date key. */
+  kind: string;
+  value: number;
+  reached_at: string;
+}
+
+export interface DbAcquisition {
+  user_id: string;
+  channel: string;
+  campaign: string | null;
+  referrer: string | null;
+  landing_path: string | null;
+  country_code: string | null;
+  qualified: number;
+  qualified_at: string | null;
+  created_at: string;
+}
+
+export interface DbInviteIntent {
+  id: string;
+  user_id: string;
+  destination: string;
+  created_at: string;
+}
+
+export interface DbGrowthMilestone {
+  id: string;
+  metric: string;
+  threshold: number;
+  value_at_cross: number;
+  broadcast_uid: string | null;
+  created_at: string;
 }

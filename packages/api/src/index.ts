@@ -27,6 +27,9 @@ import karmaBlindRoutes from './routes/karma-blind.js';
 import monetizationRoutes from './routes/monetization.js';
 import billingRoutes from './routes/billing.js';
 import iceRoutes from './routes/ice.js';
+import referralRoutes from './routes/referral.js';
+import growthRoutes from './routes/growth.js';
+import { startGrowthScheduler, stopGrowthScheduler } from './services/growth-scheduler.js';
 
 // Environment configuration
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : CONFIG.API_PORT;
@@ -265,6 +268,8 @@ async function buildServer() {
   await fastify.register(monetizationRoutes);
   await fastify.register(billingRoutes);
   await fastify.register(iceRoutes);
+  await fastify.register(referralRoutes);
+  await fastify.register(growthRoutes);
 
   return fastify;
 }
@@ -299,6 +304,13 @@ async function start() {
     console.error(`[boot] binding ${HOST}:${PORT}`);
     await server.listen({ port: PORT, host: HOST });
     console.error('[boot] listening');
+
+    /**
+     * Growth heartbeat — starts AFTER listen() so a sampling failure can never
+     * prevent the server from accepting traffic. Concurrency history is
+     * valuable; serving requests is essential.
+     */
+    startGrowthScheduler();
 
     console.log(`
   ╔════════════════════════════════════════════════════════════╗
@@ -347,6 +359,10 @@ async function start() {
     console.log(`\n[Server] Received ${signal}. Shutting down gracefully...`);
 
     try {
+      // Stop the sampler BEFORE closing the DB, or an in-flight tick would try
+      // to write to a closed handle and throw during shutdown.
+      stopGrowthScheduler();
+
       if (server) {
         await server.close();
         console.log('[Server] HTTP server closed');

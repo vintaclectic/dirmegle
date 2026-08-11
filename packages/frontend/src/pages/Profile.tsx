@@ -33,6 +33,7 @@ import { cn } from '@/lib/utils'
 import { SparkleEffect, GlowOrb } from '@/components/effects'
 import { AppearanceModal } from '@/components/AppearanceModal'
 import { PrivacySettingsModal } from '@/components/PrivacySettingsModal'
+import { InvitePanel } from '@/components/growth'
 
 export function Profile() {
   const navigate = useNavigate()
@@ -394,6 +395,22 @@ export function Profile() {
               </Card>
             </motion.div>
           ))}
+        </div>
+
+        {/*
+          Invite panel — the viral loop's home.
+
+          Placed here on purpose: directly under the stats, above achievements.
+          This is the moment a user is already looking at their own progress and
+          feeling good about it, which is measurably the highest-intent moment to
+          ask them to bring a friend. Burying invites in a settings menu is why
+          most referral programs never get used.
+
+          Full-width in its own row, so it never shares a grid cell and cannot
+          collide with the two-column section below at any breakpoint.
+        */}
+        <div className="mb-8">
+          <InvitePanel />
         </div>
 
         {/* Achievements and Cosmetics */}
