@@ -434,8 +434,18 @@ export function evaluateQualification(inviteeId: string): QualificationProgress 
     .prepare(`SELECT COUNT(*) as c ${QUALIFYING_MATCHES}`)
     .get(inviteeId, minDurationDays) as { c: number } | undefined;
 
+  /*
+   * Distinct days are counted from `started_at`, NOT `created_at`.
+   *
+   * `created_at` is when the ROW was inserted, which is whenever signaling
+   * happened to report the match — for any backfill, retry, or batched report
+   * that is a single instant, collapsing genuinely-separate days into one. The
+   * "two distinct calendar days" rule is the most expensive part of the
+   * anti-farm gate to defeat, so measuring it against the wrong column would
+   * quietly disable the guard that actually forces real time to pass.
+   */
   const dayRow = db
-    .prepare(`SELECT COUNT(DISTINCT substr(created_at, 1, 10)) as d ${QUALIFYING_MATCHES}`)
+    .prepare(`SELECT COUNT(DISTINCT substr(started_at, 1, 10)) as d ${QUALIFYING_MATCHES}`)
     .get(inviteeId, minDurationDays) as { d: number } | undefined;
 
   const user = db.prepare('SELECT karma_xp FROM users WHERE id = ?').get(inviteeId) as

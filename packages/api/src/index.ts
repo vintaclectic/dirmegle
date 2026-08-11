@@ -29,6 +29,7 @@ import billingRoutes from './routes/billing.js';
 import iceRoutes from './routes/ice.js';
 import referralRoutes from './routes/referral.js';
 import growthRoutes from './routes/growth.js';
+import internalMatchRoutes from './routes/internal-matches.js';
 import { startGrowthScheduler, stopGrowthScheduler } from './services/growth-scheduler.js';
 
 // Environment configuration
@@ -270,6 +271,7 @@ async function buildServer() {
   await fastify.register(iceRoutes);
   await fastify.register(referralRoutes);
   await fastify.register(growthRoutes);
+  await fastify.register(internalMatchRoutes);
 
   return fastify;
 }

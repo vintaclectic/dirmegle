@@ -10,6 +10,7 @@ import {
   broadcastToRoom,
   roomToMatch,
 } from '../services/rooms.js';
+import { reportMatchEnded } from '../services/matchReporter.js';
 import { leaveAllQueues } from '../services/matchmaking.js';
 import { registerSocketEvents } from './events.js';
 
@@ -197,7 +198,36 @@ export function handleConnection(io: SignalingServer): (socket: SignalingSocket)
 
       // Handle room cleanup
       if (socket.data.currentMatchId) {
+        /*
+         * Snapshot the roster BEFORE removing anyone. removeParticipant deletes
+         * the leaving user from the map and returns room:null once the room is
+         * empty, so reading participants afterwards would report an incomplete
+         * (or empty) list — and referral qualification counts matches per
+         * participant, so a wrong roster here silently breaks invite payouts.
+         */
+        const departingRoom = await getRoomOrLoad(socket.data.currentMatchId);
+        const rosterBefore = departingRoom
+          ? Array.from(departingRoom.participants.values()).map((p) => p.odificuserId)
+          : [];
+        const roomMode = departingRoom?.mode ?? 'unknown';
+        const roomStartedAt = departingRoom?.startedAt ?? null;
+
         const result = await removeParticipant(socket.data.currentMatchId, user.userId);
+
+        /*
+         * The match is over when fewer than two people remain — including the
+         * case where the room emptied entirely and removeParticipant returned
+         * room:null. Both paths must persist, or matches that end by "everyone
+         * left at once" would never be recorded.
+         */
+        if (result.remaining < 2 && rosterBefore.length >= 2) {
+          reportMatchEnded({
+            matchId: socket.data.currentMatchId,
+            mode: roomMode,
+            participants: rosterBefore,
+            startedAt: roomStartedAt,
+          });
+        }
 
         if (result.room) {
           // Notify other participants

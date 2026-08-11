@@ -37,6 +37,7 @@ import {
   setGameState,
   clearGameState,
 } from '../services/rooms.js';
+import { reportMatchStarted } from '../services/matchReporter.js';
 import { getSocketByUserId } from './handlers.js';
 
 // Map of active game contexts for proper game logic
@@ -159,6 +160,10 @@ export function registerSocketEvents(
       // Check if all participants are ready
       if (areAllReady(matchId)) {
         await startMatch(matchId);
+
+        // Persist the live match so `inMatchNow()` and the growth counters
+        // reflect reality. Fire-and-forget — never delays the connection.
+        reportMatchStarted(room);
 
         const match = roomToMatch(room);
         broadcastToRoom(io, matchId, 'match:started', match);
