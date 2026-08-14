@@ -42,6 +42,7 @@ export function Lobby() {
   const [showAppearanceModal, setShowAppearanceModal] = useState(false)
   const [showPrivacyModal, setShowPrivacyModal] = useState(false)
   const [showMediaPrompt, setShowMediaPrompt] = useState(false)
+  const [mediaPromptAutoShown, setMediaPromptAutoShown] = useState(false)
   const settingsMenuRef = useRef<HTMLDivElement>(null)
 
   // Auto-queue when arriving from a skip (Next button)
@@ -58,6 +59,19 @@ export function Lobby() {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, isAuthenticated])
+
+  // Auto-trigger media permission prompt for logged-in users on initial load
+  useEffect(() => {
+    if (isAuthenticated && !mediaPromptAutoShown && !isQueuing) {
+      // Small delay to let the page render first
+      const t = setTimeout(() => {
+        console.log('[Lobby] Auto-triggering media permission prompt for logged-in user')
+        setShowMediaPrompt(true)
+        setMediaPromptAutoShown(true)
+      }, 800)
+      return () => clearTimeout(t)
+    }
+  }, [isAuthenticated, mediaPromptAutoShown, isQueuing])
 
   // Navigate to match page when match is found
   useEffect(() => {
