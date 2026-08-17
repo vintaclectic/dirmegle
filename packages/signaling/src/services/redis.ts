@@ -4,22 +4,42 @@ const REDIS_HOST = process.env['REDIS_HOST'] || 'localhost';
 const REDIS_PORT = parseInt(process.env['REDIS_PORT'] || '6379', 10);
 const REDIS_PASSWORD = process.env['REDIS_PASSWORD'] || undefined;
 
-// Main Redis client for general operations
-export const redis = new Redis({
+/**
+ * Reconnect forever, with bounded backoff.
+ *
+ * An earlier version returned `null` after 10 attempts, which tells ioredis to
+ * STOP RECONNECTING PERMANENTLY — the client is dead for the life of the
+ * process. With 100ms..3s backoff those 10 attempts elapse in ~20 seconds, so
+ * any boot where signaling came up before redis (systemd/pm2 ordering, a redis
+ * restart, a WSL cold start) killed matchmaking until someone noticed. That is
+ * exactly what happened: signaling started 1m49s ahead of redis and served
+ * `500 Connection is closed` for ~15 hours — no pairing, and no host bots,
+ * because the supervisor could never read the queue to see a lonely user.
+ *
+ * Redis being briefly unreachable is a transient condition, never a reason to
+ * give up for good. We retry indefinitely and cap the delay so a long outage
+ * costs one reconnect every 3s instead of a dead process.
+ */
+function retryStrategy(times: number): number {
+  const delay = Math.min(times * 100, 3000);
+  if (times === 1 || times % 20 === 0) {
+    console.warn(`[Redis] disconnected — reconnect attempt ${times}, retrying every ${delay}ms`);
+  }
+  return delay;
+}
+
+/**
+ * `maxRetriesPerRequest: null` keeps commands queued across a reconnect rather
+ * than failing them after 3 tries. Paired with `enableOfflineQueue`, a command
+ * issued mid-outage resolves once the link is back instead of throwing.
+ */
+const baseOptions = {
   host: REDIS_HOST,
   port: REDIS_PORT,
   password: REDIS_PASSWORD,
-  maxRetriesPerRequest: 3,
-  retryStrategy(times: number) {
-    if (times > 10) {
-      console.error('[Redis] Max retry attempts reached, giving up');
-      return null; // Stop retrying after 10 attempts
-    }
-    const delay = Math.min(times * 100, 3000);
-    console.log(`[Redis] Retry attempt ${times}, waiting ${delay}ms`);
-    return delay;
-  },
-  reconnectOnError(err) {
+  maxRetriesPerRequest: null,
+  retryStrategy,
+  reconnectOnError(err: Error) {
     const targetErrors = ['READONLY', 'ECONNRESET', 'EPIPE'];
     if (targetErrors.some(e => err.message.includes(e))) {
       console.log('[Redis] Reconnecting due to error:', err.message);
@@ -27,62 +47,25 @@ export const redis = new Redis({
     }
     return false;
   },
-  enableReadyCheck: true,
-  lazyConnect: false,
   enableOfflineQueue: true,
   connectTimeout: 10000,
   keepAlive: 30000,
-});
+} as const;
+
+// Main Redis client for general operations
+export const redis = new Redis({ ...baseOptions, enableReadyCheck: true, lazyConnect: false });
 
 // Pub client for publishing messages
-export const redisPub = new Redis({
-  host: REDIS_HOST,
-  port: REDIS_PORT,
-  password: REDIS_PASSWORD,
-  maxRetriesPerRequest: 3,
-  retryStrategy(times: number) {
-    if (times > 10) {
-      return null;
-    }
-    const delay = Math.min(times * 100, 3000);
-    return delay;
-  },
-  reconnectOnError(err) {
-    const targetErrors = ['READONLY', 'ECONNRESET', 'EPIPE'];
-    if (targetErrors.some(e => err.message.includes(e))) {
-      return true;
-    }
-    return false;
-  },
-  enableOfflineQueue: true,
-  connectTimeout: 10000,
-  keepAlive: 30000,
-});
+export const redisPub = new Redis({ ...baseOptions });
 
 // Sub client for subscribing to messages
-export const redisSub = new Redis({
-  host: REDIS_HOST,
-  port: REDIS_PORT,
-  password: REDIS_PASSWORD,
-  maxRetriesPerRequest: 3,
-  retryStrategy(times: number) {
-    if (times > 10) {
-      return null;
-    }
-    const delay = Math.min(times * 100, 3000);
-    return delay;
-  },
-  reconnectOnError(err) {
-    const targetErrors = ['READONLY', 'ECONNRESET', 'EPIPE'];
-    if (targetErrors.some(e => err.message.includes(e))) {
-      return true;
-    }
-    return false;
-  },
-  enableOfflineQueue: true,
-  connectTimeout: 10000,
-  keepAlive: 30000,
-});
+export const redisSub = new Redis({ ...baseOptions });
+
+// A dead client must never be silent again — surface every link error.
+for (const [name, client] of [['main', redis], ['pub', redisPub], ['sub', redisSub]] as const) {
+  client.on('error', (err: Error) => console.error(`[Redis:${name}]`, err.message));
+  client.on('ready', () => console.log(`[Redis:${name}] ready`));
+}
 
 // Redis key prefixes
 export const REDIS_KEYS = {
