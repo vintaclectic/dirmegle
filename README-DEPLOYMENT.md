@@ -1,5 +1,29 @@
 # Dirmegle - Deployment Guide
 
+## Live site (since 2026-12-16)
+
+dirmegle.com runs on brain-srv (Hetzner) in `~/dirmegle`, under pm2, behind the
+`dirmegle-tunnel` Cloudflare tunnel. Nothing runs on the PC.
+
+1. Commit and push to `main`.
+2. `npm run test:safety` (reports, blocks, pauses, bans, forged logins).
+3. `bash scripts/deploy.sh`. It builds on the server, restarts, and only
+   succeeds once https://dirmegle.com/build.json shows your commit. A deploy
+   drops calls in progress.
+
+| Thing | Where |
+|---|---|
+| Secrets | `~/dirmegle/.env` and `packages/testbot/.env` on the server only |
+| Data | `packages/api/data/dirmegle.db`, nightly copy in `~/db-backups/dirmegle` |
+| Video relay | coturn, installed by `scripts/setup-turn.sh`. Every call uses it, because the site never shows people each other's IP address |
+| Redis | database 2 (`REDIS_DB`), because the keys have no prefix |
+| Reports | `bash scripts/moderation.sh` on the PC opens the report desk signed in |
+| AI hosts | at most 3, named `AI_...`, `HOST_AI_*` in `ecosystem.config.cjs` |
+
+Google and GitHub sign-in and payments are off until their keys are added to the
+server's `.env`; the buttons stay hidden until then.
+
+
 ## Development Setup (Local)
 
 ### Option 1: Docker (Recommended for Long-term)
