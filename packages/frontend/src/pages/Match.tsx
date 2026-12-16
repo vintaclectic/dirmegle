@@ -661,7 +661,7 @@ export function Match() {
           </div>
 
           {/* Layout hint */}
-          <div className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-dark-800/50 border border-dark-700/50">
+          <div className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-dark-800/50 border border-dark-700/50">
             <Layout size={12} className="text-dark-400" />
             <span className="text-xs text-dark-400">Drag panels to rearrange</span>
           </div>

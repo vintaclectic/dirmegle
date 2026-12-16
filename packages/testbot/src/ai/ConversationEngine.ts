@@ -11,7 +11,22 @@ interface Message {
   content: string
 }
 
+/** "are you real", "is this a bot", "r u human": answered here, never by the model. */
+const ASKS_IF_REAL =
+  /\b(are|r|is|am i|you|u|ur)\b.*\b(real|human|bot|robot|ai|a\.i|person|fake|computer)\b|\b(bot|ai|real|human)\s*\?/i
+
+/** "im 15", "i'm only 14". Ignores "I'm 15 minutes away" and similar. */
+const SAYS_UNDER_18 =
+  /\b(?:i['’]?m|i am)\s+(?:only\s+|just\s+|actually\s+)?1[0-7]\b(?!\s*(?:min|hour|hr|day|week|month|mile|km|k\b|%|am\b|pm\b|st\b|nd\b|rd\b|th\b|:|\/|\.\d|weeks|lbs|kg))/i
+
+export const asksIfReal = (text: string) => ASKS_IF_REAL.test(text)
+export const saysUnder18 = (text: string) => SAYS_UNDER_18.test(text)
+
+/** Keeps one idle tab from running up the AI bill. */
+const MAX_REPLIES = 60
+
 export class ConversationEngine {
+  private replies = 0
   private client: OpenAI
   private history: Message[] = []
   private persona: PersonaConfig
@@ -19,16 +34,22 @@ export class ConversationEngine {
 
   constructor(persona: PersonaConfig, apiKey: string) {
     this.persona = persona
-    this.client = new OpenAI({ apiKey })
+    // Any OpenAI-compatible service works; see HOST_AI_* in the host .env.
+    this.client = new OpenAI({ apiKey: apiKey || 'unset', baseURL: process.env.HOST_AI_BASE_URL || undefined })
     this.systemPrompt = buildSystemPrompt(persona)
     this.reset()
   }
 
   reset(): void {
+    this.replies = 0
     this.history = [{ role: 'system', content: this.systemPrompt }]
   }
 
   async respond(userMessage: string): Promise<string> {
+    if (asksIfReal(userMessage)) {
+      return `I'm an AI host, not a person. You'll be matched with real people whenever someone else is here.`
+    }
+    if (++this.replies > MAX_REPLIES) return `I need a break! Press Skip to look for someone new.`
     this.history.push({ role: 'user', content: userMessage })
 
     // Keep history manageable (system + last 20 messages)
@@ -38,9 +59,9 @@ export class ConversationEngine {
 
     try {
       const completion = await this.client.chat.completions.create({
-        model: 'gpt-4o-mini',
+        model: process.env.HOST_AI_MODEL || 'gpt-4o-mini',
         messages: this.history,
-        max_tokens: 150,
+        max_tokens: 300,
         temperature: 0.9,
       })
 
@@ -48,7 +69,7 @@ export class ConversationEngine {
       this.history.push({ role: 'assistant', content: response })
       return response
     } catch (error) {
-      console.error(`[AI] ChatGPT error:`, error)
+      console.error('[AI] reply failed:', (error as Error).message)
       // Fallback responses if API fails
       const fallbacks = [
         'haha that\'s cool',

@@ -9,7 +9,7 @@ import { io, Socket } from 'socket.io-client'
 import type { MatchMode } from '@dirmegle/shared'
 import type { AppConfig, BotConfig, PersonaConfig } from './BotConfig.js'
 import { getRandomPersona } from '../ai/PersonaManager.js'
-import { ConversationEngine } from '../ai/ConversationEngine.js'
+import { ConversationEngine, saysUnder18 } from '../ai/ConversationEngine.js'
 import { TTSEngine } from '../ai/TTSEngine.js'
 import { VideoSource } from '../webrtc/VideoSource.js'
 import { AudioSource } from '../webrtc/AudioSource.js'
@@ -367,7 +367,19 @@ export class CharactoidBot {
       const content = data.content || data.text || ''
       if (!content) return
 
-      console.log(`[${this.label}] Received chat: "${content.slice(0, 50)}"`)
+      // Adults only. Pause the account for review, the same as a person reporting it.
+      if (saysUnder18(content)) {
+        const reportedId = this.matchedUserId
+        this.sendChat('DirMegle is for adults only, so I have to end this chat. Take care.')
+        await new Promise(resolve => setTimeout(resolve, 2000))
+        this.socket?.emit('match:report', {
+          odificuserId: reportedId,
+          reason: 'underage',
+          details: 'Told an AI host they are under 18.',
+          block: true,
+        }, () => {})
+        return
+      }
 
       // Simulate thinking delay
       const delay = ConversationEngine.getResponseDelay()
@@ -375,7 +387,6 @@ export class CharactoidBot {
 
       // Generate AI response
       const response = await this.conversationEngine.respond(content)
-      console.log(`[${this.label}] Responding: "${response.slice(0, 50)}"`)
 
       // Send text response immediately
       this.sendChat(response)

@@ -117,6 +117,7 @@ export function Privacy() {
                 <ul className="list-disc pl-6 space-y-2">
                   <li><strong className="text-white">With Other Users:</strong> Your username and profile information are visible to users you match with</li>
                   <li><strong className="text-white">Service Providers:</strong> Third-party companies that help us operate the Service</li>
+                  <li><strong className="text-white">AI hosts:</strong> What you type to an AI host (named “AI_…”) is sent to an AI provider to write its reply. Chats with people are not.</li>
                   <li><strong className="text-white">Legal Requirements:</strong> When required by law or to protect our rights</li>
                   <li><strong className="text-white">Business Transfers:</strong> In connection with a merger, acquisition, or sale of assets</li>
                 </ul>

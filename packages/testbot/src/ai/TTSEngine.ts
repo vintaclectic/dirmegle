@@ -13,7 +13,7 @@ export class TTSEngine {
   private enabled: boolean
 
   constructor(apiKey: string, voice: string, enabled: boolean) {
-    this.client = new OpenAI({ apiKey })
+    this.client = new OpenAI({ apiKey: apiKey || 'unset' })
     this.voice = voice
     this.enabled = enabled
   }
@@ -41,7 +41,7 @@ export class TTSEngine {
       // Split into 10ms chunks (480 samples at 48kHz)
       return splitIntoChunks(pcm48k, 480)
     } catch (error) {
-      console.error('[TTS] Error:', error)
+      console.error('[TTS] failed:', (error as Error).message)
       return []
     }
   }

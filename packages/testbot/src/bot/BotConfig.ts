@@ -36,7 +36,7 @@ export function loadAppConfig(): AppConfig {
     signalingUrl: process.env.SIGNALING_URL || 'http://localhost:4501',
     apiUrl: process.env.API_URL || 'http://localhost:4500',
     botCount: parseInt(process.env.BOT_COUNT || '3', 10),
-    openaiApiKey: process.env.OPENAI_API_KEY || '',
+    openaiApiKey: process.env.HOST_AI_KEY || process.env.OPENAI_API_KEY || '',
     ttsEnabled: process.env.TTS_ENABLED !== 'false',
     videoMode: (process.env.VIDEO_MODE as 'canvas' | 'video') || 'canvas',
   }

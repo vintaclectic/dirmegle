@@ -49,6 +49,9 @@ module.exports = {
         BOT_MODE: 'host',
         HOST_GRACE_MS: '6000',
         HOST_MAX: '3',
+        HOST_AI_BASE_URL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+        HOST_AI_MODEL: 'gemini-flash-lite-latest',
+        TTS_ENABLED: 'false', // no working voice service; hosts type
       },
       max_memory_restart: '600M',
     }),
