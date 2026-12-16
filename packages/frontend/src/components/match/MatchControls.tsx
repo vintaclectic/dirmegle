@@ -59,7 +59,7 @@ export function MatchControls({
       initial={{ y: 50, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       className={cn(
-        'flex items-center justify-center gap-2 sm:gap-4',
+        'flex items-center justify-center gap-1 min-[375px]:gap-2 sm:gap-4 max-[374px]:!p-2',
         'p-4 rounded-2xl',
         'bg-dark-900/80 backdrop-blur-xl border border-dark-700',
         className
@@ -228,7 +228,7 @@ function ControlButton({
       onClick={onClick}
       title={tooltip}
       className={cn(
-        'relative flex items-center justify-center w-12 h-12 rounded-full',
+        'relative flex items-center justify-center w-10 h-10 min-[375px]:w-12 min-[375px]:h-12 rounded-full',
         'transition-colors duration-200',
         'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
         variant === 'danger'

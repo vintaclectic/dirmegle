@@ -66,7 +66,7 @@ export function ChatPanel({
       icon={<MessageCircle size={14} className="text-primary-400" />}
       visible={isOpen}
       onClose={onClose}
-      defaultSize={{ width: 360, height: 480 }}
+      defaultSize={{ width: 360, height: Math.min(480, window.innerHeight - 200) }}
       minSize={{ width: 280, height: 300 }}
       maxSize={{ width: 600, height: 800 }}
       defaultPosition={{

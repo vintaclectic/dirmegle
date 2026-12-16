@@ -89,6 +89,22 @@ export interface DraggablePanelProps {
   headerDragOnly?: boolean
 }
 
+export const isPhone = () => document.documentElement.clientWidth < 768
+
+/** Shrink and shift a panel so all of it starts on screen. */
+function fit(box: { x: number; y: number; width: number; height: number }) {
+  const W = document.documentElement.clientWidth
+  const H = window.innerHeight
+  const width = Math.min(box.width, W - 16)
+  const height = Math.min(box.height, H - 16)
+  return {
+    width,
+    height,
+    x: Math.max(8, Math.min(box.x, W - width - 8)),
+    y: Math.max(8, Math.min(box.y, H - height - 8)),
+  }
+}
+
 export function DraggablePanel({
   id,
   children,
@@ -109,22 +125,24 @@ export function DraggablePanel({
   headerDragOnly = true,
 }: DraggablePanelProps) {
   // Load persisted layout from localStorage (position, size, minimized)
-  const savedLayout = useRef(loadPanelLayout(id)).current
+  // Phones always start from the default: there is one layout that fits.
+  const savedLayout = useRef(isPhone() ? null : loadPanelLayout(id)).current
+  const initialBox = useRef(
+    fit({
+      ...(savedLayout ?? defaultPosition ?? {
+        x: (document.documentElement.clientWidth - defaultSize.width) / 2,
+        y: (window.innerHeight - defaultSize.height) / 2,
+      }),
+      width: savedLayout?.width ?? defaultSize.width,
+      height: savedLayout?.height ?? defaultSize.height,
+    })
+  ).current
 
   // Position state — use saved position, then defaultPosition, then center
-  const [position, setPosition] = useState(() => {
-    if (savedLayout) return { x: savedLayout.x, y: savedLayout.y }
-    if (defaultPosition) return defaultPosition
-    const x = Math.max(40, (window.innerWidth - defaultSize.width) / 2)
-    const y = Math.max(40, (window.innerHeight - defaultSize.height) / 2)
-    return { x, y }
-  })
+  const [position, setPosition] = useState({ x: initialBox.x, y: initialBox.y })
 
   // Size state — use saved size, then default
-  const [size, setSize] = useState(() => {
-    if (savedLayout) return { width: savedLayout.width, height: savedLayout.height }
-    return defaultSize
-  })
+  const [size, setSize] = useState({ width: initialBox.width, height: initialBox.height })
   const [isMinimized, setIsMinimized] = useState(() => savedLayout?.minimized ?? false)
   const [zIndex, setZIndex] = useState(() => getNextZIndex())
 

@@ -9,7 +9,7 @@ import { GameOverlay } from '@/components/match/GameOverlay'
 import { ReportModal } from '@/components/match/ReportModal'
 import { KarmaPopup, useKarmaPopups } from '@/components/match/KarmaPopup'
 import { ParticipantCard } from '@/components/match/ParticipantCard'
-import { DraggablePanel } from '@/components/ui/DraggablePanel'
+import { DraggablePanel, isPhone } from '@/components/ui/DraggablePanel'
 import { VideoTile } from '@/components/ui/VideoTile'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
@@ -596,6 +596,29 @@ export function Match() {
     })
   }, [matchId, status, participants.length, localStream, remoteStreams.size, isConnecting, connectionQuality])
 
+  // Phones: everyone else fills the top (two per row in groups), you sit below.
+  // Slot 0 is you. Null on wider screens, where panels float freely.
+  const phoneVideo = (slot: number) => {
+    if (!isPhone()) return null
+    const gap = 8
+    const top = 72
+    const W = document.documentElement.clientWidth - gap * 2
+    const H = window.innerHeight - top - 112
+    const mine = Math.round(H * 0.36)
+    if (slot === 0) return { x: gap, y: top + H - mine, width: Math.min(W, Math.round(mine * 1.3)), height: mine }
+    const cols = participantsWithStreams.length > 1 ? 2 : 1
+    const rows = Math.ceil(participantsWithStreams.length / cols)
+    const width = (W - gap * (cols - 1)) / cols
+    const height = (H - mine - gap * rows) / rows
+    return {
+      x: gap + ((slot - 1) % cols) * (width + gap),
+      y: top + Math.floor((slot - 1) / cols) * (height + gap),
+      width,
+      height,
+    }
+  }
+  const phone = phoneVideo(0)
+
   return (
     <div className="h-screen bg-dark-950 flex flex-col overflow-hidden">
       {/* Header */}
@@ -645,7 +668,7 @@ export function Match() {
         </div>
 
         {/* Mode badge */}
-        <div className="px-3 py-1.5 rounded-full bg-accent-500/20 border border-accent-500/30">
+        <div className="hidden sm:block px-3 py-1.5 rounded-full bg-accent-500/20 border border-accent-500/30">
           <span className="text-sm font-medium text-accent-300">
             {matchId ? 'Live Match' : 'Connecting...'}
           </span>
@@ -739,10 +762,10 @@ export function Match() {
             title={`${localParticipant?.username || user?.username || 'You'} (You)`}
             icon={<Video size={14} className="text-emerald-400" />}
             visible
-            defaultSize={{ width: 280, height: 220 }}
+            defaultSize={phone ?? { width: 280, height: 220 }}
             minSize={{ width: 180, height: 150 }}
             maxSize={{ width: 640, height: 480 }}
-            defaultPosition={{ x: 20, y: 120 }}
+            defaultPosition={phone ?? { x: 20, y: 120 }}
             resizable
             showMinimize
             contentClassName="overflow-hidden"
@@ -771,10 +794,10 @@ export function Match() {
             title={participant.username}
             icon={<Video size={14} className="text-primary-400" />}
             visible
-            defaultSize={{ width: 480, height: 360 }}
-            minSize={{ width: 240, height: 180 }}
+            defaultSize={phoneVideo(index + 1) ?? { width: 480, height: 360 }}
+            minSize={{ width: 160, height: 120 }}
             maxSize={{ width: 960, height: 720 }}
-            defaultPosition={{
+            defaultPosition={phoneVideo(index + 1) ?? {
               x: 320 + (index * 500),
               y: 120,
             }}
