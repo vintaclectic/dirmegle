@@ -176,11 +176,13 @@ export class HostBotSupervisor {
    * How many of the queued sockets in `mode` are our own hosts. Hosts sitting
    * in the queue must not be mistaken for lonely humans, or the supervisor
    * would summon bots to keep its own bots company — an infinite escalation.
+   * A host in a conversation is not in the queue and must not count, or the next
+   * lone visitor would be left waiting for it.
    */
   private queuedHostCount(mode: string): number {
     let count = 0
     for (const record of this.hosts.values()) {
-      if (record.mode === mode) count++
+      if (record.mode === mode && !record.bot.busy) count++
     }
     return count
   }
@@ -275,6 +277,10 @@ export class HostBotSupervisor {
       for (const record of this.hosts.values()) {
         if (surplusToRetire <= 0) break
         if (record.mode !== mode) continue
+        if (record.bot.busy) {
+          record.surplusSince = null
+          continue
+        }
 
         if (record.surplusSince === null) {
           record.surplusSince = now

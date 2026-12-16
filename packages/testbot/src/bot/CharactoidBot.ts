@@ -468,6 +468,11 @@ export class CharactoidBot {
     this.conversationEngine.reset()
   }
 
+  /** True while talking to someone: not free for others, not to be retired. */
+  get busy(): boolean {
+    return this.matchedUserId !== null
+  }
+
   stop(): void {
     console.log(`[${this.label}] Stopping...`)
     this.cleanupMatch()
