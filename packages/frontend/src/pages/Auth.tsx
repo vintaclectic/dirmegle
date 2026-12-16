@@ -28,6 +28,15 @@ export function Auth() {
   const [country, setCountry] = useState('')
   const [countryCode, setCountryCode] = useState('')
   const [localError, setLocalError] = useState<string | null>(null)
+  // Only offer a social sign-in the server says is configured.
+  const [providers, setProviders] = useState({ google: false, github: false })
+
+  useEffect(() => {
+    fetch(apiUrl('/auth/providers'))
+      .then((r) => r.json())
+      .then((r) => r?.data && setProviders(r.data))
+      .catch(() => {})
+  }, [])
 
   // Redirect if already authenticated
   useEffect(() => {
@@ -280,6 +289,8 @@ export function Auth() {
             </Button>
           </motion.form>
 
+          {(providers.google || providers.github) && (
+          <>
           {/* Divider */}
           <div className="flex items-center gap-4 my-8">
             <div className="flex-1 h-px bg-dark-700" />
@@ -288,7 +299,8 @@ export function Auth() {
           </div>
 
           {/* Social login */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className={cn('grid gap-4', providers.google && providers.github ? 'grid-cols-2' : 'grid-cols-1')}>
+            {providers.google && (
             <Button
               variant="secondary"
               size="lg"
@@ -317,6 +329,8 @@ export function Auth() {
               </svg>
               Google
             </Button>
+            )}
+            {providers.github && (
             <Button
               variant="secondary"
               size="lg"
@@ -330,7 +344,10 @@ export function Auth() {
               </svg>
               GitHub
             </Button>
+            )}
           </div>
+          </>
+          )}
 
           {/* Toggle mode */}
           <motion.p
