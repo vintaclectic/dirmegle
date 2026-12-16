@@ -89,7 +89,7 @@ export interface DraggablePanelProps {
   headerDragOnly?: boolean
 }
 
-export const isPhone = () => document.documentElement.clientWidth < 768
+export const isPhone = () => document.documentElement.clientWidth < 820
 
 /** Shrink and shift a panel so all of it starts on screen. */
 function fit(box: { x: number; y: number; width: number; height: number }) {
