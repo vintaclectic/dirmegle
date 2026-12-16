@@ -102,7 +102,7 @@ export class VideoSource {
     ctx.fillStyle = 'white'
     ctx.font = 'bold 24px sans-serif'
     ctx.textAlign = 'center'
-    ctx.fillText('AI HOST', WIDTH / 2, 36)
+    ctx.fillText('AI HOST', WIDTH / 2, 92)
 
     const centerX = WIDTH / 2
     const centerY = HEIGHT / 2 - 20

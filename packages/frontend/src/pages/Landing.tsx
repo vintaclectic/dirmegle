@@ -156,12 +156,15 @@ export function Landing() {
           <Button variant="ghost" onClick={() => navigate('/auth')} className="text-gold-300 hover:text-gold-200">
             Sign In
           </Button>
+          {/* Small phones have room for one button; the big one is right below. */}
+          <div className="hidden min-[420px]:block">
           <Button
             onClick={() => goStart('/auth?register=true')}
             className="bg-gradient-to-r from-gold-500 via-gold-400 to-gold-500 hover:from-gold-400 hover:via-gold-300 hover:to-gold-400 text-dark-950 font-semibold shadow-glow-gold"
           >
             Get Started
           </Button>
+          </div>
         </motion.div>
       </nav>
 

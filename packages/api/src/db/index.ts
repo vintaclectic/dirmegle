@@ -110,6 +110,24 @@ export function initDatabase(): Database.Database {
   // Run migrations to add missing columns to existing tables
   runMigrations(db);
 
+  // Everything we count or show publicly reads these, not the raw tables, so AI
+  // hosts never pass as people. Early hosts used <username><digits>@gmail.com
+  // style addresses; current ones use @bots.dirmegle.com.
+  db.exec(`
+    DROP VIEW IF EXISTS people_matches;
+    DROP VIEW IF EXISTS people;
+    CREATE VIEW people AS SELECT * FROM users
+      WHERE email NOT LIKE '%@bots.dirmegle.com'
+        AND email NOT GLOB lower(username) || '[0-9]@*'
+        AND email NOT GLOB lower(username) || '[0-9][0-9]@*'
+        AND email NOT GLOB lower(username) || '[0-9][0-9][0-9]@*';
+    CREATE VIEW people_matches AS SELECT * FROM matches m
+      WHERE NOT EXISTS (
+        SELECT 1 FROM json_each(m.participants) j
+        WHERE j.value IN (SELECT id FROM users) AND j.value NOT IN (SELECT id FROM people)
+      );
+  `);
+
   // Create indexes
   for (const indexSQL of INDEXES) {
     try {

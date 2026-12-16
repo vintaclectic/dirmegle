@@ -84,7 +84,7 @@ export function activeNow(): number {
     const db = getDatabase();
     const row = db
       .prepare(
-        `SELECT COUNT(*) AS n FROM users
+        `SELECT COUNT(*) AS n FROM people
          WHERE last_active_at >= datetime('now', ?)`
       )
       .get(`-${ACTIVE_NOW_WINDOW_MINUTES} minutes`) as { n: number };
@@ -98,7 +98,7 @@ export function inMatchNow(): number {
     const db = getDatabase();
     const row = db
       .prepare(
-        `SELECT COUNT(*) AS n FROM matches
+        `SELECT COUNT(*) AS n FROM people_matches
          WHERE status = 'active' AND ended_at IS NULL`
       )
       .get() as { n: number };
@@ -351,10 +351,10 @@ export function publicPulse(): PublicGrowthPulse {
     const totals = db
       .prepare(
         `SELECT
-           (SELECT COUNT(*) FROM users) AS totalUsers,
-           (SELECT COUNT(DISTINCT country_code) FROM users
+           (SELECT COUNT(*) FROM people) AS totalUsers,
+           (SELECT COUNT(DISTINCT country_code) FROM people
              WHERE country_code IS NOT NULL AND country_code != '') AS countries,
-           (SELECT COUNT(*) FROM matches
+           (SELECT COUNT(*) FROM people_matches
              WHERE created_at >= datetime('now','-1 day')) AS matchesToday`
       )
       .get() as { totalUsers: number; countries: number; matchesToday: number };
@@ -396,7 +396,7 @@ export function viralCoefficient(): {
         `SELECT
            (SELECT COUNT(*) FROM invite_intents
              WHERE created_at >= datetime('now', ?)) AS intents,
-           (SELECT COUNT(*) FROM users
+           (SELECT COUNT(*) FROM people
              WHERE created_at <= datetime('now')
                AND last_active_at >= datetime('now', ?)) AS activeUsers,
            (SELECT COUNT(*) FROM referral_events
@@ -448,7 +448,7 @@ function cohortRetention(daysAgo: number): number {
            COUNT(*) AS cohort,
            SUM(CASE WHEN julianday(last_active_at) - julianday(created_at) >= 1
                     THEN 1 ELSE 0 END) AS returned
-         FROM users
+         FROM people
          WHERE date(created_at) = date('now', ?)`
       )
       .get(`-${daysAgo} days`) as { cohort: number; returned: number };
@@ -466,18 +466,18 @@ export function snapshot(): GrowthSnapshot {
     const r = db
       .prepare(
         `SELECT
-           (SELECT COUNT(*) FROM users) AS totalUsers,
-           (SELECT COUNT(*) FROM users
+           (SELECT COUNT(*) FROM people) AS totalUsers,
+           (SELECT COUNT(*) FROM people
              WHERE date(created_at) = date('now')) AS signupsToday,
-           (SELECT COUNT(*) FROM users
+           (SELECT COUNT(*) FROM people
              WHERE date(created_at) = date('now','-1 day')) AS signupsYesterday,
-           (SELECT COUNT(*) FROM users
+           (SELECT COUNT(*) FROM people
              WHERE created_at >= datetime('now','-7 days')) AS signups7d,
-           (SELECT COUNT(*) FROM users
+           (SELECT COUNT(*) FROM people
              WHERE created_at >= datetime('now','-30 days')) AS signups30d,
-           (SELECT COUNT(*) FROM matches
+           (SELECT COUNT(*) FROM people_matches
              WHERE created_at >= datetime('now','-1 day')) AS matchesToday,
-           (SELECT COUNT(*) FROM matches
+           (SELECT COUNT(*) FROM people_matches
              WHERE created_at >= datetime('now','-7 days')) AS matches7d`
       )
       .get() as Record<string, number>;
@@ -571,7 +571,7 @@ function claimMilestone(metric: string, threshold: number, value: number): boole
 export async function checkUserMilestones(): Promise<number[]> {
   const total = safe(() => {
     const db = getDatabase();
-    const r = db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number };
+    const r = db.prepare('SELECT COUNT(*) AS n FROM people').get() as { n: number };
     return r?.n ?? 0;
   }, 0);
 

@@ -248,13 +248,13 @@ export async function emitTrickleCandidate(): Promise<{ emitted: boolean; reason
     facts = db
       .prepare(
         `SELECT
-           (SELECT COUNT(*) FROM users
+           (SELECT COUNT(*) FROM people
              WHERE last_active_at >= datetime('now','-5 minutes')) AS activeNow,
            (SELECT COALESCE(value,0) FROM growth_peaks
              WHERE kind = date('now')) AS peakToday,
-           (SELECT COUNT(*) FROM matches
+           (SELECT COUNT(*) FROM people_matches
              WHERE created_at >= datetime('now','-1 day')) AS matchesToday,
-           (SELECT COUNT(DISTINCT country_code) FROM users
+           (SELECT COUNT(DISTINCT country_code) FROM people
              WHERE country_code IS NOT NULL AND country_code != '') AS countries`
       )
       .get() as typeof facts;

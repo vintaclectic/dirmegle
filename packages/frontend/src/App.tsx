@@ -103,7 +103,7 @@ function App() {
   const showAgeModal = !isAgeVerified && !isLegalPage && isAgeVerified !== null
 
   // Pages that handle their own auth UI (Landing has its own nav with Sign In, Auth is the auth page itself)
-  const pagesWithOwnAuth = ['/', '/auth', '/auth/callback']
+  const pagesWithOwnAuth = ['/', '/auth', '/auth/callback', '/moderation']
   const showGlobalAuthBanner = !pagesWithOwnAuth.includes(location.pathname)
 
   // Global auth modal state
