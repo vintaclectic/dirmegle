@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   X,
@@ -135,14 +136,15 @@ export function ReportModal({
 
   const selectedReasonData = REPORT_REASONS.find((r) => r.id === selectedReason)
 
-  return (
+  // In <body>, above the match page: its video panels stack over anything inside it.
+  return createPortal(
     <AnimatePresence>
       {isOpen && (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[400] flex items-center justify-center p-4"
         >
           {/* Backdrop */}
           <motion.div
@@ -342,7 +344,8 @@ export function ReportModal({
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   )
 }
 
