@@ -14,6 +14,7 @@ import { VibeSelector } from '@/components/lobby/VibeSelector'
 import { MatchmakingStatus } from '@/components/lobby/MatchmakingStatus'
 import { CountrySelector, COUNTRIES } from '@/components/ui/CountrySelector'
 import { useSocketStore } from '@/stores/socketStore'
+import { refreshIceServers } from '@/hooks/useWebRTC'
 import { LivePulse } from '@/components/growth/LivePulse'
 import { MediaPermissionPrompt } from '@/components/lobby/MediaPermissionPrompt'
 import { NotificationDropdown } from '@/components/notifications/NotificationDropdown'
@@ -47,6 +48,11 @@ export function Lobby() {
   const settingsMenuRef = useRef<HTMLDivElement>(null)
 
   const isSocketReady = useSocketStore((st) => st.status === 'connected')
+
+  // Have the video relay ready before a match starts.
+  useEffect(() => {
+    if (isAuthenticated) void refreshIceServers()
+  }, [isAuthenticated])
 
   // Auto-queue when arriving from a skip (Next button)
   useEffect(() => {

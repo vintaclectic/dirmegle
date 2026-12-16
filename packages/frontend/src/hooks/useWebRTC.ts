@@ -81,7 +81,8 @@ export function isTurnAvailable(): boolean {
 /**
  * Build RTCConfiguration based on privacy settings.
  *
- * When relayOnlyMode is true, sets iceTransportPolicy to 'relay'
+ * In relay-only mode, or while hiding IPs with a relay available, sets
+ * iceTransportPolicy to 'relay'
  * which forces ALL media through TURN servers so peers never see
  * each other's real IP addresses via ICE candidates.
  */
@@ -415,7 +416,7 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
     console.log(`[WebRTC] Creating peer connection for ${username} (${odificuserId})`)
     console.log(`[WebRTC] Privacy settings: relayOnly=${relayOnlyMode}, blockIPLeak=${blockWebRTCIPLeak}`)
 
-    const rtcConfig = buildRTCConfig(relayOnlyMode)
+    const rtcConfig = buildRTCConfig(relayOnlyMode || (blockWebRTCIPLeak && turnAvailable))
     const pc = new RTCPeerConnection(rtcConfig)
 
     // Create peer entry
@@ -774,6 +775,7 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
 
   // Connect to a specific peer
   const connectToPeer = useCallback(async (odificuserId: string): Promise<void> => {
+    await refreshIceServers()
     if (!localStreamRef.current) {
       console.warn('[WebRTC] No local stream, initializing media first')
       await initializeMedia()
@@ -1119,6 +1121,8 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
       const username = participant?.username || fromUserId
 
       console.log(`[WebRTC] Received offer from ${username}`)
+      // The relay list is fixed when the connection is created, so have it first.
+      await refreshIceServers()
 
       // Get or create peer connection
       let peer = peersRef.current.get(fromUserId)
@@ -1269,7 +1273,7 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
       console.log('[WebRTC] Auto-connect starting, localStream alive:', isStreamAlive(localStreamRef.current))
 
       // Initialize media — always attempt, it will reuse existing stream if alive
-      await initializeMedia()
+      await Promise.all([initializeMedia(), refreshIceServers()])
 
       if (cancelled) return
 

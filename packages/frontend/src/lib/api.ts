@@ -1,4 +1,5 @@
 import { apiBase, readJson } from './apiBase'
+import { useAuthStore } from '@/stores/authStore'
 
 const API_BASE = apiBase()
 
@@ -17,14 +18,9 @@ export interface ApiError {
 
 class ApiClient {
   private baseUrl: string
-  private token: string | null = null
 
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl
-  }
-
-  setToken(token: string | null) {
-    this.token = token
   }
 
   private async request<T>(
@@ -38,8 +34,9 @@ class ApiClient {
       ...(options.headers as Record<string, string>),
     }
 
-    if (this.token) {
-      headers['Authorization'] = `Bearer ${this.token}`
+    const { token } = useAuthStore.getState()
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`
     }
 
     const response = await fetch(url, {
