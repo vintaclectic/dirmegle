@@ -13,7 +13,8 @@ import { InterestTags } from '@/components/lobby/InterestTags'
 import { VibeSelector } from '@/components/lobby/VibeSelector'
 import { MatchmakingStatus } from '@/components/lobby/MatchmakingStatus'
 import { CountrySelector, COUNTRIES } from '@/components/ui/CountrySelector'
-import { OnlineUsersCounter } from '@/components/lobby/OnlineUsersCounter'
+import { useSocketStore } from '@/stores/socketStore'
+import { LivePulse } from '@/components/growth/LivePulse'
 import { MediaPermissionPrompt } from '@/components/lobby/MediaPermissionPrompt'
 import { NotificationDropdown } from '@/components/notifications/NotificationDropdown'
 import { AppearanceModal } from '@/components/AppearanceModal'
@@ -45,9 +46,11 @@ export function Lobby() {
   const [mediaPromptAutoShown, setMediaPromptAutoShown] = useState(false)
   const settingsMenuRef = useRef<HTMLDivElement>(null)
 
+  const isSocketReady = useSocketStore((st) => st.status === 'connected')
+
   // Auto-queue when arriving from a skip (Next button)
   useEffect(() => {
-    if (searchParams.get('autoQueue') === '1' && isAuthenticated && !isQueuing) {
+    if (searchParams.get('autoQueue') === '1' && isAuthenticated && isSocketReady && !isQueuing) {
       // Small delay to let socket reconnect and server clear match state
       const t = setTimeout(() => {
         setShowMediaPrompt(false)
@@ -58,7 +61,7 @@ export function Lobby() {
       return () => clearTimeout(t)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, isAuthenticated])
+  }, [searchParams, isAuthenticated, isSocketReady])
 
   // Auto-trigger media permission prompt for logged-in users on initial load
   useEffect(() => {
@@ -196,7 +199,6 @@ export function Lobby() {
           {/* Logo and Online Counter */}
           <div className="flex items-center gap-4">
             <Logo size="md" variant="gold" />
-            <OnlineUsersCounter variant="compact" className="hidden md:flex" />
           </div>
 
           {/* User info */}
@@ -508,7 +510,7 @@ export function Lobby() {
               </div>
 
               {/* Online users counter - prominent position */}
-              <OnlineUsersCounter variant="expanded" />
+              <LivePulse />
             </div>
 
             {/* Mode selector with gold styling */}
