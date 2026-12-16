@@ -1,3 +1,4 @@
+import './env.js'; // must stay first
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { Server } from 'socket.io';
@@ -153,7 +154,7 @@ process.on('SIGINT', () => shutdown('SIGINT'));
 
 // Start server
 try {
-  await app.listen({ port: PORT, host: '0.0.0.0' });
+  await app.listen({ port: PORT, host: process.env.HOST || '0.0.0.0' });
   console.log(`
   ======================================
    Dirmegle Signaling Server

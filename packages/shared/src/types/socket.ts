@@ -13,7 +13,10 @@ export interface ClientToServerEvents {
   'match:skip': () => void;
   'match:leave': () => void;
   'match:vote': (vote: { odificuserId: string; type: 'positive' | 'negative' | 'funny' | 'interesting' }) => void;
-  'match:report': (report: { odificuserId: string; reason: string; details?: string }) => void;
+  'match:report': (
+    report: { odificuserId: string; reason: string; details?: string; block?: boolean },
+    ack?: (result: { ok: boolean; suspended?: boolean; message?: string }) => void
+  ) => void;
 
   // Media
   'media:toggle_video': (enabled: boolean) => void;

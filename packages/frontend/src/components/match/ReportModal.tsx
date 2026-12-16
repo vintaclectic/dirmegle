@@ -103,36 +103,31 @@ export function ReportModal({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [blockUser, setBlockUser] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
   const handleSubmit = async () => {
     if (!selectedReason || !socket) return
 
     setIsSubmitting(true)
+    setError(null)
 
     try {
-      // Emit report to server
-      socket.emit('match:report', {
-        odificuserId: participantId,
-        reason: selectedReason,
-        details: additionalDetails || undefined,
-      })
-
-      // Show success state
+      const result: { ok: boolean; suspended?: boolean; message?: string } = await socket
+        .timeout(8000)
+        .emitWithAck('match:report', {
+          odificuserId: participantId,
+          reason: selectedReason,
+          details: additionalDetails || undefined,
+          block: blockUser,
+        })
+      if (!result.ok) {
+        setError(result.message || 'Your report could not be saved. Please try again.')
+        return
+      }
       setSubmitted(true)
-
-      // Close after delay
-      setTimeout(() => {
-        onClose()
-        // Reset state
-        setTimeout(() => {
-          setSubmitted(false)
-          setSelectedReason(null)
-          setAdditionalDetails('')
-          setBlockUser(true)
-        }, 300)
-      }, 2000)
-    } catch (error) {
-      console.error('Failed to submit report:', error)
+      setTimeout(onClose, 2500)
+    } catch {
+      setError('No answer from the server, so your report may not be saved. Please try again.')
     } finally {
       setIsSubmitting(false)
     }
@@ -177,7 +172,7 @@ export function ReportModal({
                 </div>
                 <h3 className="text-xl font-semibold text-white mb-2">Report Submitted</h3>
                 <p className="text-dark-400">
-                  Thank you for helping keep our community safe. We'll review this report within 24 hours.
+                  Saved for review.{blockUser ? ` You won't be matched with ${participantName} again.` : ''}
                 </p>
               </motion.div>
             ) : (
@@ -274,7 +269,7 @@ export function ReportModal({
                       id="details"
                       value={additionalDetails}
                       onChange={(e) => setAdditionalDetails(e.target.value)}
-                      placeholder="Provide any additional context that might help our moderation team..."
+                      placeholder="Provide any additional context that might help with the review..."
                       rows={3}
                       maxLength={500}
                       className="w-full px-4 py-3 rounded-xl bg-dark-800/50 border border-dark-700 text-white placeholder-dark-500 focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500/50 transition-all resize-none text-sm"
@@ -308,13 +303,19 @@ export function ReportModal({
                       <div className="flex items-start gap-2">
                         <AlertTriangle className="w-5 h-5 text-rose-400 flex-shrink-0 mt-0.5" />
                         <p className="text-sm text-rose-300">
-                          This is a serious violation. Our team will prioritize reviewing this report
-                          and may take immediate action.
+                          This is a serious violation. Sending this
+                          pauses their account right away until it has been reviewed.
                         </p>
                       </div>
                     </motion.div>
                   )}
                 </div>
+
+                {error && (
+                  <p role="alert" className="px-5 pb-4 text-sm text-rose-400">
+                    {error}
+                  </p>
+                )}
 
                 {/* Footer */}
                 <div className="p-5 border-t border-dark-700 flex justify-end gap-3">

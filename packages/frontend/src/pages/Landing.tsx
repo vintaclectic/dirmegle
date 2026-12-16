@@ -92,7 +92,7 @@ export function Landing() {
           getFAQSchema([
             { question: 'What is Dirmegle?', answer: 'Dirmegle is a free random video chat platform that connects you with strangers worldwide. It is the best modern alternative to Omegle, featuring smart interest-based matching, built-in mini games, a karma reputation system, and multiple chat modes.' },
             { question: 'Is Dirmegle free?', answer: 'Yes, Dirmegle is completely free. All core features including video chat, text messaging, interest matching, and mini games are available at no cost.' },
-            { question: 'Is Dirmegle safe?', answer: 'Dirmegle prioritizes user safety with a karma-based reputation system, community moderation, reporting and blocking features. Users must be 18+. Video streams are peer-to-peer and not recorded.' },
+            { question: 'Is Dirmegle safe?', answer: 'Dirmegle prioritizes user safety with a karma-based reputation system, reporting and blocking. Users must be 18+. Video streams are peer-to-peer and not recorded.' },
             { question: 'What is the best Omegle alternative?', answer: 'Dirmegle is the best Omegle alternative with smart matching, built-in games, karma reputation, multiple match modes, and a safer community experience.' },
           ]),
           getHowToSchema(),
@@ -401,7 +401,7 @@ export function Landing() {
               {
                 icon: Shield,
                 title: 'Safe & Secure',
-                description: 'Advanced moderation and karma system keeps the community positive',
+                description: 'One tap to report and block, plus karma that rewards good company',
                 gradient: 'from-emerald-500/20 to-emerald-400/10',
                 iconColor: 'text-emerald-400',
                 borderColor: 'border-emerald-500/20',
@@ -474,8 +474,8 @@ export function Landing() {
                   live counter below it does the social-proof work with a real
                   figure. */}
               <p className="text-xl text-dark-300 mb-6">
-                Real people, real conversations. Host bots keep the room warm, so you
-                never wait alone.
+                Meet real people. If nobody is free, a clearly labelled AI host keeps you
+                company until someone is.
               </p>
               <div className="mb-8">
                 <LivePulse variant="inline" />

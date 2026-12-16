@@ -379,7 +379,7 @@ const tutorialSteps: TutorialStep[] = [
               <li>1. Click the report button during or after a match</li>
               <li>2. Select the reason for your report</li>
               <li>3. Optionally add additional details</li>
-              <li>4. Submit - our team will review within 24 hours</li>
+              <li>4. Submit - the report is saved and they're blocked</li>
             </ol>
           </div>
           <div className="p-4 rounded-xl bg-dark-800/50">

@@ -53,6 +53,7 @@ export async function joinQueue(entry: QueueEntry): Promise<{ position: number; 
     countryCode: entry.countryCode || '',
     preferCountry: entry.preferCountry || 'worldwide',
     preferSex: entry.preferSex || 'both',
+    blocked: JSON.stringify(entry.blocked || []),
   });
 
   // Get queue position
@@ -96,12 +97,26 @@ function parseQueueEntry(userId: string, data: Record<string, string>): QueueEnt
     countryCode: data['countryCode'] || undefined,
     preferCountry: data['preferCountry'] || 'worldwide',
     preferSex: data['preferSex'] || 'both',
+    blocked: data['blocked'] ? JSON.parse(data['blocked']) : [],
     queuedAt: parseInt(data['queuedAt'] || Date.now().toString(), 10),
   };
 }
 
+export function isBlocked(a: QueueEntry, b: QueueEntry): boolean {
+  return !!a.blocked?.includes(b.odificuserId) || !!b.blocked?.includes(a.odificuserId);
+}
+
+/** Group rooms: keep queue order, drop anyone blocked by/with someone ahead of them. */
+export function withoutBlockedPairs(entries: QueueEntry[]): QueueEntry[] {
+  const kept: QueueEntry[] = [];
+  for (const entry of entries) if (!kept.some((k) => isBlocked(k, entry))) kept.push(entry);
+  return kept;
+}
+
 // Calculate match quality score between two users — revolutionary algorithmic matching
-function calculateMatchScore(entry1: QueueEntry, entry2: QueueEntry): number {
+export function calculateMatchScore(entry1: QueueEntry, entry2: QueueEntry): number {
+  if (isBlocked(entry1, entry2)) return -9999;
+
   let score = 100; // Base score
 
   // ── HARD FILTERS (disqualify if violated) ──────────────────────────────
@@ -225,15 +240,16 @@ async function findDuoMatch(queueKey: string): Promise<QueueEntry[] | null> {
   const userIds = await getQueueMembers(queueKey, 40);
   if (userIds.length < 4) return null;
 
-  const entries: QueueEntry[] = [];
+  const queued: QueueEntry[] = [];
 
   for (const odificuserId of userIds) {
     const state = await getUserState(odificuserId);
     if (state) {
       const entry = parseQueueEntry(odificuserId, state);
-      if (entry) entries.push(entry);
+      if (entry) queued.push(entry);
     }
   }
+  const entries = withoutBlockedPairs(queued);
 
   if (entries.length < 4) return null;
 
@@ -273,15 +289,16 @@ async function findTrioMatch(queueKey: string): Promise<QueueEntry[] | null> {
   const userIds = await getQueueMembers(queueKey, 60);
   if (userIds.length < 6) return null;
 
-  const entries: QueueEntry[] = [];
+  const queued: QueueEntry[] = [];
 
   for (const odificuserId of userIds) {
     const state = await getUserState(odificuserId);
     if (state) {
       const entry = parseQueueEntry(odificuserId, state);
-      if (entry) entries.push(entry);
+      if (entry) queued.push(entry);
     }
   }
+  const entries = withoutBlockedPairs(queued);
 
   if (entries.length < 6) return null;
 
@@ -317,15 +334,16 @@ async function findPartyMatch(queueKey: string): Promise<QueueEntry[] | null> {
   const userIds = await getQueueMembers(queueKey, 100);
   if (userIds.length < 8) return null;
 
-  const entries: QueueEntry[] = [];
+  const queued: QueueEntry[] = [];
 
   for (const odificuserId of userIds) {
     const state = await getUserState(odificuserId);
     if (state) {
       const entry = parseQueueEntry(odificuserId, state);
-      if (entry) entries.push(entry);
+      if (entry) queued.push(entry);
     }
   }
+  const entries = withoutBlockedPairs(queued);
 
   // Group entries by party
   const parties = new Map<string, QueueEntry[]>();
@@ -369,15 +387,16 @@ async function findArenaMatch(queueKey: string): Promise<QueueEntry[] | null> {
   // Arena can start with 2+ users
   if (userIds.length < 2) return null;
 
-  const entries: QueueEntry[] = [];
+  const queued: QueueEntry[] = [];
 
   for (const odificuserId of userIds) {
     const state = await getUserState(odificuserId);
     if (state) {
       const entry = parseQueueEntry(odificuserId, state);
-      if (entry) entries.push(entry);
+      if (entry) queued.push(entry);
     }
   }
+  const entries = withoutBlockedPairs(queued);
 
   // Arena matches start when we have enough users or after timeout
   const minSize = Math.min(entries.length, 10);
@@ -395,15 +414,16 @@ async function findTopicMatch(queueKey: string): Promise<QueueEntry[] | null> {
   const userIds = await getQueueMembers(queueKey, 30);
   if (userIds.length < 2) return null;
 
-  const entries: QueueEntry[] = [];
+  const queued: QueueEntry[] = [];
 
   for (const odificuserId of userIds) {
     const state = await getUserState(odificuserId);
     if (state) {
       const entry = parseQueueEntry(odificuserId, state);
-      if (entry) entries.push(entry);
+      if (entry) queued.push(entry);
     }
   }
+  const entries = withoutBlockedPairs(queued);
 
   if (entries.length < 2) return null;
 

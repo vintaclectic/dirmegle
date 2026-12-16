@@ -26,6 +26,7 @@ const Pricing = lazy(() => import('@/pages/Pricing').then(m => ({ default: m.Pri
  * here than elsewhere: it is opened by exactly one person and must contribute
  * nothing to the bundle every other visitor downloads.
  */
+const Moderation = lazy(() => import('@/pages/Moderation').then(m => ({ default: m.Moderation })))
 const Growth = lazy(() => import('@/pages/Growth').then(m => ({ default: m.Growth })))
 
 // Simple loading fallback
@@ -241,6 +242,14 @@ function App() {
               element={
                 <AnimatedPage>
                   <Growth />
+                </AnimatedPage>
+              }
+            />
+            <Route
+              path="/moderation"
+              element={
+                <AnimatedPage>
+                  <Moderation />
                 </AnimatedPage>
               }
             />

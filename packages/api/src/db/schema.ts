@@ -96,6 +96,18 @@ export const SCHEMA = {
     )
   `,
 
+  /** Who refuses to be matched with whom. Enforced in both directions. */
+  blocks: `
+    CREATE TABLE IF NOT EXISTS blocks (
+      blocker_id TEXT NOT NULL,
+      blocked_id TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (blocker_id, blocked_id),
+      FOREIGN KEY (blocker_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (blocked_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `,
+
   /**
    * Notifications table - User notifications
    */
@@ -500,6 +512,7 @@ export const SCHEMA = {
  * Indexes for performance optimization
  */
 export const INDEXES = [
+  'CREATE INDEX IF NOT EXISTS idx_blocks_blocked ON blocks(blocked_id)',
   // Users indexes
   'CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)',
   'CREATE INDEX IF NOT EXISTS idx_users_username ON users(username)',

@@ -98,6 +98,12 @@ export class VideoSource {
       ctx.fill()
     }
 
+    // Always on screen: nobody should have to guess whether this is a person.
+    ctx.fillStyle = 'white'
+    ctx.font = 'bold 24px sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillText('AI HOST', WIDTH / 2, 36)
+
     const centerX = WIDTH / 2
     const centerY = HEIGHT / 2 - 20
 

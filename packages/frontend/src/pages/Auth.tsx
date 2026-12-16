@@ -392,7 +392,7 @@ export function Auth() {
             <div className="space-y-4">
               {[
                 'Smart matching based on interests',
-                'Safe and moderated environment',
+                'Report and block in one tap',
                 'Earn karma and unlock rewards',
                 'Play mini-games together',
               ].map((feature, i) => (

@@ -37,6 +37,8 @@ const baseOptions = {
   host: REDIS_HOST,
   port: REDIS_PORT,
   password: REDIS_PASSWORD,
+  // Our keys are unprefixed (user:state:*), so a shared redis needs its own db.
+  db: parseInt(process.env['REDIS_DB'] || '0', 10),
   maxRetriesPerRequest: null,
   retryStrategy,
   reconnectOnError(err: Error) {

@@ -87,6 +87,7 @@ export interface QueueEntry {
   countryCode?: string; // ISO 3166-1 alpha-2
   preferCountry?: string; // 'worldwide' | ISO country code
   preferSex?: string; // 'both' | 'male' | 'female'
+  blocked?: string[]; // ids this user must never be paired with
   queuedAt: number;
 }
 

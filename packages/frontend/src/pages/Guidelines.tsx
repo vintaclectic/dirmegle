@@ -145,7 +145,7 @@ export function Guidelines() {
                   <li>Spamming, scamming, or phishing attempts</li>
                   <li>Promoting violence, self-harm, or dangerous activities</li>
                   <li>Impersonating others or creating fake profiles</li>
-                  <li>Using bots or automated tools</li>
+                  <li>Using bots or automated tools (our own AI hosts are always named “AI_…”)</li>
                   <li>Recording or streaming without consent</li>
                 </ul>
               </section>
@@ -168,7 +168,7 @@ export function Guidelines() {
                 <p>
                   If you encounter behavior that violates these guidelines, please report it immediately
                   using the report button during or after a match. Reports help us maintain a safe community
-                  and are reviewed by our moderation team.
+                  and are reviewed by a person. A report of someone underage or of threats pauses that account immediately.
                 </p>
                 <p className="mt-4">
                   False reports or abuse of the reporting system will result in penalties to your own account.

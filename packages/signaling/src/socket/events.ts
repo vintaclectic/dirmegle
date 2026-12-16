@@ -17,6 +17,7 @@ import { getTierScore } from '../types.js';
 import {
   joinQueue,
   leaveQueue,
+  leaveAllQueues,
   isUserInQueue,
 } from '../services/matchmaking.js';
 import {
@@ -38,10 +39,32 @@ import {
   clearGameState,
 } from '../services/rooms.js';
 import { reportMatchStarted } from '../services/matchReporter.js';
+import { getSafety, sendReport, sharedMatch, suspensionMessage } from '../services/safety.js';
 import { getSocketByUserId } from './handlers.js';
 
 // Map of active game contexts for proper game logic
 const gameContexts = new Map<string, ReturnType<typeof initializeGame>>();
+
+/** Relay only inside a match: knowing someone's id must not let you call them. */
+function getSocketInMatch(userId: string, matchId: string): SignalingSocket | undefined {
+  const target = getSocketByUserId(userId);
+  return target?.data.currentMatchId === matchId ? target : undefined;
+}
+
+const NO_XP = { timeBonus: 0, voteBonus: 0, gameBonus: 0, streakBonus: 0, firstMatchBonus: 0 };
+const NO_VOTES = { positive: 0, negative: 0, funny: 0, interesting: 0 };
+
+/** Take someone out of their match after a report, with no XP. */
+async function leaveMatch(io: SignalingServer, target: SignalingSocket, userId: string, reason: string): Promise<void> {
+  const matchId = target.data.currentMatchId;
+  if (!matchId) return;
+  const result = await removeParticipant(matchId, userId);
+  target.data.currentMatchId = undefined;
+  if (result.room) broadcastToRoom(io, matchId, 'match:participant_left', { odificuserId: userId, reason });
+  target.emit('match:ended', {
+    matchId, duration: 0, xpEarned: 0, xpBreakdown: NO_XP, votesReceived: NO_VOTES, gamesPlayed: 0,
+  });
+}
 
 // Register all socket event handlers
 export function registerSocketEvents(
@@ -92,6 +115,15 @@ export function registerSocketEvents(
         }
       }
 
+      const safety = await getSafety(user.userId);
+      if (!safety.exists || safety.suspendedUntil) {
+        socket.emit('matchmaking:error', {
+          code: 'SUSPENDED',
+          message: safety.exists ? suspensionMessage(safety) : 'This account no longer exists.',
+        });
+        return;
+      }
+
       // Create queue entry
       const entry: QueueEntry = {
         odificuserId: user.userId,
@@ -108,6 +140,7 @@ export function registerSocketEvents(
         countryCode: (request as any).countryCode,
         preferCountry: (request as any).preferCountry || 'worldwide',
         preferSex: (request as any).preferSex || 'both',
+        blocked: safety.blocked,
         queuedAt: Date.now(),
       };
 
@@ -270,6 +303,44 @@ export function registerSocketEvents(
     }
   });
 
+  // Report someone met in the last 30 minutes. Always answers via `ack`, so the
+  // page only ever says "received" when the report is really stored.
+  socket.on('match:report', async (report, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    try {
+      const reportedId = String(report?.odificuserId ?? '');
+      const matchId = await sharedMatch(user.userId, reportedId);
+      if (!matchId) return reply({ ok: false, message: 'You can only report someone you were matched with in the last 30 minutes.' });
+
+      const result = await sendReport({
+        reporterId: user.userId,
+        reportedId,
+        matchId,
+        reason: String(report.reason),
+        details: typeof report.details === 'string' ? report.details.slice(0, 500) : undefined,
+        block: report.block !== false,
+      });
+      if (result.status === 'unknown_user') return reply({ ok: false, message: 'That account no longer exists.' });
+      if (result.status === 'limited') {
+        reply({ ok: false, message: 'You have reached today\'s report limit. They are blocked if you ticked the box.' });
+      } else {
+        reply({ ok: true, suspended: result.suspended });
+      }
+
+      const reported = getSocketByUserId(reportedId);
+      if (result.suspended && reported) {
+        const held = await getSafety(reportedId);
+        await leaveAllQueues(reportedId);
+        await leaveMatch(io, reported, reportedId, 'removed');
+        reported.emit('matchmaking:error', { code: 'SUSPENDED', message: suspensionMessage(held) });
+      }
+      if (socket.data.currentMatchId === matchId) await leaveMatch(io, socket, user.userId, 'left');
+    } catch (error) {
+      console.error('match:report error:', error);
+      reply({ ok: false, message: 'Your report could not be saved. Please try again.' });
+    }
+  });
+
   // Vote on participant
   socket.on('match:vote', async (vote) => {
     try {
@@ -305,7 +376,7 @@ export function registerSocketEvents(
     const matchId = socket.data.currentMatchId;
     if (!matchId) return;
 
-    const targetSocket = getSocketByUserId(data.odificuserToUserId);
+    const targetSocket = getSocketInMatch(data.odificuserToUserId, matchId);
     if (targetSocket) {
       targetSocket.emit('rtc:offer', {
         fromUserId: user.userId,
@@ -318,7 +389,7 @@ export function registerSocketEvents(
     const matchId = socket.data.currentMatchId;
     if (!matchId) return;
 
-    const targetSocket = getSocketByUserId(data.odificuserToUserId);
+    const targetSocket = getSocketInMatch(data.odificuserToUserId, matchId);
     if (targetSocket) {
       targetSocket.emit('rtc:answer', {
         fromUserId: user.userId,
@@ -331,7 +402,7 @@ export function registerSocketEvents(
     const matchId = socket.data.currentMatchId;
     if (!matchId) return;
 
-    const targetSocket = getSocketByUserId(data.odificuserToUserId);
+    const targetSocket = getSocketInMatch(data.odificuserToUserId, matchId);
     if (targetSocket) {
       targetSocket.emit('rtc:ice_candidate', {
         fromUserId: user.userId,
@@ -349,7 +420,7 @@ export function registerSocketEvents(
       return;
     }
 
-    const targetSocket = getSocketByUserId(data.targetUserId);
+    const targetSocket = getSocketInMatch(data.targetUserId, matchId);
     if (targetSocket) {
       console.log(`[WebRTC] Relaying offer from ${user.username} to ${data.targetUserId}`);
       targetSocket.emit('webrtc:offer', {
@@ -369,7 +440,7 @@ export function registerSocketEvents(
       return;
     }
 
-    const targetSocket = getSocketByUserId(data.targetUserId);
+    const targetSocket = getSocketInMatch(data.targetUserId, matchId);
     if (targetSocket) {
       console.log(`[WebRTC] Relaying answer from ${user.username} to ${data.targetUserId}`);
       targetSocket.emit('webrtc:answer', {
@@ -386,7 +457,7 @@ export function registerSocketEvents(
     const matchId = socket.data.currentMatchId;
     if (!matchId) return; // Silent fail for ICE - less critical
 
-    const targetSocket = getSocketByUserId(data.targetUserId);
+    const targetSocket = getSocketInMatch(data.targetUserId, matchId);
     if (targetSocket) {
       console.log(`[WebRTC] Relaying ICE candidate from ${user.username} to ${data.targetUserId}`);
       targetSocket.emit('webrtc:ice-candidate', {

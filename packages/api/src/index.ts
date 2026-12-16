@@ -30,6 +30,7 @@ import iceRoutes from './routes/ice.js';
 import referralRoutes from './routes/referral.js';
 import growthRoutes from './routes/growth.js';
 import internalMatchRoutes from './routes/internal-matches.js';
+import safetyRoutes from './routes/safety.js';
 import { startGrowthScheduler, stopGrowthScheduler } from './services/growth-scheduler.js';
 
 // Environment configuration
@@ -144,7 +145,10 @@ async function buildServer() {
     keyGenerator: (request) => {
       // Use user ID if authenticated, otherwise IP
       const user = request.user as { userId?: string } | undefined;
-      return user?.userId || request.ip;
+      // Cloudflare sets cf-connecting-ip itself; the leftmost X-Forwarded-For
+      // entry (request.ip under trustProxy) is whatever the client typed.
+      const cfIp = request.headers['cf-connecting-ip'];
+      return user?.userId || (typeof cfIp === 'string' ? cfIp : request.ip);
     },
     // Stripe delivers webhooks from a small pool of IPs and retries in bursts
     // (a backlog replay can exceed 100/min from one address). Throttling that
@@ -272,6 +276,7 @@ async function buildServer() {
   await fastify.register(referralRoutes);
   await fastify.register(growthRoutes);
   await fastify.register(internalMatchRoutes);
+  await fastify.register(safetyRoutes);
 
   return fastify;
 }

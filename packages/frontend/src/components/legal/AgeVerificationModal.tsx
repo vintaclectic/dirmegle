@@ -152,7 +152,7 @@ export function AgeVerificationModal({ onVerified, onDenied }: AgeVerificationMo
 
               {/* Footer text */}
               <p className="text-xs text-dark-500 text-center mt-6">
-                Video chat is unmoderated and may expose you to inappropriate content.
+                Live video isn't screened and may expose you to inappropriate content.
                 Use at your own risk. Report violations to help keep our community safe.
               </p>
             </div>

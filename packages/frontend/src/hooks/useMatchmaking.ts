@@ -251,8 +251,10 @@ export function useMatchmaking(): UseMatchmakingReturn {
     }
 
     // Participant left
-    const handleParticipantLeft = (data: { participantId: string }) => {
-      removeParticipant(data.participantId)
+    const handleParticipantLeft = (data: { odificuserId: string }) => {
+      removeParticipant(data.odificuserId)
+      // Nobody left to talk to: leave too, and the server's match:ended wraps up.
+      if (useMatchStore.getState().participants.length === 0) emit('match:leave')
     }
 
     // Match ended
@@ -286,8 +288,8 @@ export function useMatchmaking(): UseMatchmakingReturn {
     const unsubQueueStatus = subscribe('matchmaking:queue-status', handleQueueStatus)
     const unsubMatchFound = subscribe('matchmaking:found', handleMatchFound)
     const unsubMatchJoined = subscribe('match:joined', handleMatchJoined)
-    const unsubParticipantJoined = subscribe('match:participant-joined', handleParticipantJoined)
-    const unsubParticipantLeft = subscribe('match:participant-left', handleParticipantLeft)
+    const unsubParticipantJoined = subscribe('match:participant_joined', handleParticipantJoined)
+    const unsubParticipantLeft = subscribe('match:participant_left', handleParticipantLeft)
     const unsubMatchEnded = subscribe('match:ended', handleMatchEnded)
     const unsubError = subscribe('matchmaking:error', handleError)
 

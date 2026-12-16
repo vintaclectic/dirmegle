@@ -13,6 +13,8 @@ import {
 import { reportMatchEnded } from '../services/matchReporter.js';
 import { leaveAllQueues } from '../services/matchmaking.js';
 import { registerSocketEvents } from './events.js';
+import { verifyToken } from '../services/token.js';
+import { rememberPartners } from '../services/safety.js';
 
 // Instance ID for multi-instance support
 const INSTANCE_ID = process.env.INSTANCE_ID || randomUUID();
@@ -31,40 +33,8 @@ async function authenticateSocket(
   token: string
 ): Promise<AuthenticatedUser | null> {
   try {
-    // In production, validate JWT token with API server
-    // For now, decode the token payload directly
-    // Token format: base64({ userId, username, tier, ... })
-
-    if (!token) {
-      console.error('No token provided');
-      return null;
-    }
-
-    // TODO: Replace with actual JWT verification via API
-    // This is a placeholder that expects a base64-encoded JSON payload
-    let payload: any;
-
-    try {
-      // Try to decode as base64 JSON (for development)
-      const decoded = Buffer.from(token, 'base64').toString('utf-8');
-      payload = JSON.parse(decoded);
-    } catch {
-      // If that fails, try parsing as JWT (extract payload)
-      const parts = token.split('.');
-      if (parts.length === 3 && parts[1]) {
-        const payloadBase64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-        const decoded = Buffer.from(payloadBase64, 'base64').toString('utf-8');
-        payload = JSON.parse(decoded);
-      } else {
-        console.error('Invalid token format');
-        return null;
-      }
-    }
-
-    if (!payload.userId || !payload.username) {
-      console.error('Invalid token payload');
-      return null;
-    }
+    const payload = verifyToken(token);
+    if (!payload?.userId || !payload.username) return null;
 
     const profile: UserProfile = {
       id: payload.userId,
@@ -313,6 +283,8 @@ export async function handleMatchFound(
 
     socket.data.currentMatchId = room.id;
   }
+
+  await rememberPartners(room.id, Array.from(room.participants.keys()));
 
   // Notify all participants
   const match = roomToMatch(room);

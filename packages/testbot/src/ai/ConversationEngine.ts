@@ -65,7 +65,8 @@ export class ConversationEngine {
 
   generateOpener(): string {
     const openers = this.persona.openers
-    return openers[Math.floor(Math.random() * openers.length)]
+    const opener = openers[Math.floor(Math.random() * openers.length)]
+    return `Hi, I'm ${this.persona.name}, an AI host. I'll keep you company until someone's free. ${opener}`
   }
 
   /** Simulate human-like typing delay based on message length */
