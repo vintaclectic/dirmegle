@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dirmegle-v1';
+const CACHE_NAME = 'dirmegle-v2'; // v2 2026-12-17: new gold app icons
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
